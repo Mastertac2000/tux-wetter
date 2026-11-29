@@ -1,0 +1,26 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Created 2026 by R. Bruns",
+                "Name[de]": "Erstellt 2026 von R. Bruns"
+            },
+            {
+                "Name": "Do you like this widget?\nA lot of time, passion – and quite a bit of coffee –\ngoes into this project. Everything here stays free.\nIf you’d like to support my work, you can easily buy\nme a coffee via PayPal.\nEvery euro or CHF franc helps and motivates! ☕💛\nPayPal: https://paypal.me/Mastertac2000",
+                "Name[de]": "Gefällt dir das Widget?\nIn dieses Projekt fließt viel Zeit, Herzblut – und\neiniges an Kaffee. Alle Inhalte hier bleiben kostenlos.\nWenn du meine Arbeit unterstützen möchtest, kannst du\nmir ganz unkompliziert über PayPal einen Kaffee ausgeben.\nJeder Euro oder CHF-Franken hilft und motiviert! ☕💛\nPayPal: https://paypal.me/Mastertac2000",
+                "Website": "https://paypal.me/Mastertac2000"
+            }
+        ],
+        "Category": "Environment and Weather",
+        "Description": "Glass-look weather: current conditions, hourly values, 5-day forecast and weather warnings, in German or English (data: Open-Meteo, MET Norway, Deutscher Wetterdienst, OpenWeatherMap or WeatherAPI.com)",
+        "Description[de]": "Wetter im Glas-Look: aktuelle Lage, Stundenwerte, 5-Tage-Vorschau und Wetterwarnungen, auf Deutsch oder Englisch (Daten: Open-Meteo, MET Norway, Deutscher Wetterdienst, OpenWeatherMap oder WeatherAPI.com)",
+        "Icon": "weather-few-clouds",
+        "Id": "ch.tuxwetter",
+        "License": "GPL-3.0-or-later",
+        "Name": "Tux-Wetter",
+        "Name[de]": "Tux-Wetter",
+        "Version": "V1.7 (KDE-Version)"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

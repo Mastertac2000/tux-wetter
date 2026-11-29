@@ -1,0 +1,7 @@
+# Veroeffentlichung nicht gewuenscht
+Entwicklung/Sicherung/
+Programm/*.plasmoid
+fehler/
+__pycache__/
+*.pyc
+.DS_Store
