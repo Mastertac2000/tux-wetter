@@ -14,6 +14,9 @@ import QtQuick.LocalStorage as Speicher
 import QtCore
 import org.kde.plasma.plasma5support as P5
 import "sicherung.js" as S
+import "vorlesen.js" as V
+import "orte.js" as O
+import "update.js" as U
 
 KCM.SimpleKCM {
     id: seite
@@ -65,6 +68,15 @@ KCM.SimpleKCM {
     property bool cfg_notifyAllPlaces
     property bool cfg_restoreChecked
     property bool cfg_checkUpdates
+    property bool cfg_askUpdateOnStart
+    property bool cfg_speechDisabled
+    property bool cfg_speakOnShortcut
+    property bool cfg_speakForecast
+    property bool cfg_speakWarnings
+    property int cfg_speechRate
+    property int cfg_speechVolume
+    property string cfg_speechVoice
+    property bool cfg_speakGreeting
 
     // Plasma übergibt zu jeder Einstellung auch den Standardwert; ohne diese Eigenschaften
     // schreibt es beim Öffnen der Einstellungen für jede eine Warnung ins Log
@@ -114,6 +126,15 @@ KCM.SimpleKCM {
     property var cfg_notifyAllPlacesDefault
     property var cfg_restoreCheckedDefault
     property var cfg_checkUpdatesDefault
+    property var cfg_askUpdateOnStartDefault
+    property var cfg_speechDisabledDefault
+    property var cfg_speakOnShortcutDefault
+    property var cfg_speakForecastDefault
+    property var cfg_speakWarningsDefault
+    property var cfg_speechRateDefault
+    property var cfg_speechVolumeDefault
+    property var cfg_speechVoiceDefault
+    property var cfg_speakGreetingDefault
 
     // Sprache der Seite: wie gewählt, sonst nach der Systemsprache
     readonly property string uiSprache: T.aufloesen(cfg_language, Qt.locale().name)
@@ -128,6 +149,7 @@ KCM.SimpleKCM {
     // Verlauf und Schimmer des gewählten Farbschemas für die Vorschau, und der schlechteste Kontrast
     // der weissen Schrift darauf
     readonly property var verlauf: Fa.verlauf(cfg_colorScheme, cfg_customColorStart, cfg_customColorEnd)
+    readonly property var vorschauVerlauf: cfg_lightCard ? Fa.verlaufHell(cfg_colorScheme, cfg_customColorStart, cfg_customColorEnd) : verlauf
     readonly property color schimmer: Fa.schimmer(cfg_colorScheme, cfg_customColorStart)
     readonly property real kontrast: Math.min(...verlauf.map(f => Fa.kontrastWeiss(f)))
 
@@ -143,6 +165,10 @@ KCM.SimpleKCM {
         for (const n in e)
             if (!S.gleich(seite["cfg_" + n], e[n]))
                 seite["cfg_" + n] = e[n]
+        if (e.autoLocation === true)
+            cfg_autoActive = true
+        else if (e.autoLocation === false)
+            cfg_autoActive = false
         nameVonHand = false
     }
     // Text für die Shell in einfachen Anführungszeichen (ein ' wird zu '\'')
@@ -184,29 +210,303 @@ KCM.SimpleKCM {
         }
         autoSicherungen = liste
     }
-    Component.onCompleted: autoSicherungenLesen()
+    Component.onCompleted: {
+        autoSicherungenLesen()
+        probeAnlegen()
+        stimmeStatusPruefen()
+    }
+    Component.onDestruction: {
+        updateAbbrechen()
+        if (probe && probeSpricht)
+            probe.stop()
+    }
+
+    // ── Manuelle Update-Prüfung gegen GitHub (keine automatische Suche) ──
+    readonly property string eigeneVersion: (typeof plasmoid !== "undefined" && plasmoid && plasmoid.metaData && plasmoid.metaData.version)
+                                            ? String(plasmoid.metaData.version) : "V1.8 (KDE-Version)"
+    property bool updateLaeuft: false
+    property string updateMeldung: ""
+    property int updateMeldungArt: Kirigami.MessageType.Information
+    property string updateDownloadUrl: ""
+    property var _updateXhr: null
+
+    Kirigami.Action {
+        id: updateDownloadAktion
+        icon.name: "internet-services"
+        text: seite.t("Download-Seite öffnen")
+        onTriggered: if (seite.updateDownloadUrl !== "") Qt.openUrlExternally(seite.updateDownloadUrl)
+    }
+
+    Timer {
+        id: updateFrist
+        interval: 15000
+        onTriggered: {
+            if (!seite._updateXhr)
+                return
+            const x = seite._updateXhr
+            seite._updateXhr = null
+            try { x.abort() } catch (e) {}
+            seite.updateLaeuft = false
+            seite.updateDownloadUrl = ""
+            seite.updateMeldungArt = Kirigami.MessageType.Warning
+            seite.updateMeldung = seite.t("Keine Verbindung zu GitHub möglich.")
+        }
+    }
+
+    function updateAbbrechen() {
+        updateFrist.stop()
+        const x = _updateXhr
+        _updateXhr = null
+        if (x && x.readyState !== XMLHttpRequest.DONE) {
+            try { x.abort() } catch (e) {}
+        }
+        updateLaeuft = false
+    }
+
+    function updateJetztSuchen() {
+        if (updateLaeuft)
+            return
+        updateLaeuft = true
+        updateMeldung = ""
+        updateDownloadUrl = ""
+
+        const xhr = new XMLHttpRequest()
+        _updateXhr = xhr
+        updateFrist.restart()
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return
+            updateFrist.stop()
+            if (_updateXhr !== xhr)
+                return
+            _updateXhr = null
+            updateLaeuft = false
+
+            const erg = U.auswerten(xhr.status, xhr.responseText, eigeneVersion)
+            if (erg.zustand === "neu" && erg.release) {
+                updateMeldungArt = Kirigami.MessageType.Information
+                updateDownloadUrl = erg.release.url
+                updateMeldung = t("Tux-Wetter %1 ist erschienen (installiert: %2).", erg.release.version, eigeneVersion)
+            } else if (erg.zustand === "aktuell") {
+                updateMeldungArt = Kirigami.MessageType.Positive
+                updateDownloadUrl = ""
+                updateMeldung = t("Tux-Wetter %1 ist aktuell.", eigeneVersion)
+            } else {
+                updateMeldungArt = Kirigami.MessageType.Warning
+                updateDownloadUrl = ""
+                if (erg.fehlerCode === "limit")
+                    updateMeldung = t("GitHub-Anfragelimit erreicht. Bitte später erneut versuchen.")
+                else if (erg.fehlerCode === "http")
+                    updateMeldung = t("GitHub antwortet mit Fehler %1.", erg.status)
+                else if (erg.fehlerCode === "format")
+                    updateMeldung = t("Antwort von GitHub konnte nicht gelesen werden.")
+                else
+                    updateMeldung = t("Keine Verbindung zu GitHub möglich.")
+            }
+        }
+        xhr.open("GET", U.ADRESSE)
+        xhr.setRequestHeader("Accept", "application/vnd.github+json")
+        xhr.send()
+    }
+
+    // ── Natürliche Stimmen (Piper) direkt über die Einstellungen installieren und entfernen ──
+    readonly property string stimmenSkript: pfadAusUrl(Qt.resolvedUrl("../code/stimmen.sh"))
+    property var stimmeStatus: ({ ok: false, fehler: "", piper: false, installiert: [] })
+    property string stimmeArbeitet: ""       // Text während Download/Entfernen, "" = bereit
+    property string stimmeMeldung: ""
+    property int stimmeMeldungArt: Kirigami.MessageType.Positive
+    property var alleSystemStimmen: []       // Alle in speech-dispatcher bekannten Stimmen (DE + EN)
+
+    Timer {
+        id: probeNeuZeit
+        interval: 400
+        onTriggered: seite.probeNeu()
+    }
+
+    function stimmeStatusLesen(ausgabe) {
+        const zeilen = String(ausgabe || "").trim().split(/\r?\n/)
+        for (let i = zeilen.length - 1; i >= 0; i--) {
+            try {
+                const j = JSON.parse(zeilen[i])
+                if (j && typeof j.ok === "boolean" && Array.isArray(j.installiert)) {
+                    stimmeStatus = j
+                    return true
+                }
+            } catch (e) {}
+        }
+        return false
+    }
+
+    function stimmeStatusPruefen() {
+        ausfuehren("bash " + shellText(stimmenSkript) + " status", (code, aus) => {
+            if (code !== 0 || !stimmeStatusLesen(aus))
+                stimmeStatus = { ok: false, fehler: "script", piper: false, installiert: [] }
+        })
+    }
+
+    function stimmeInstallieren(eintrag) {
+        if (stimmeArbeitet !== "")
+            return
+        stimmeMeldung = ""
+        stimmeArbeitet = t("Lade %1 herunter und richte ein …", eintrag.name)
+        ausfuehren("bash " + shellText(stimmenSkript) + " installieren " + shellText(eintrag.id), (code, aus, fehler) => {
+            stimmeArbeitet = ""
+            if (code === 0) {
+                stimmeStatusLesen(aus)
+                if (eintrag.sp === uiSprache)
+                    cfg_speechVoice = eintrag.id
+                probeNeuZeit.restart()
+                stimmeMeldungArt = Kirigami.MessageType.Positive
+                stimmeMeldung = t("Stimme %1 eingerichtet. Du kannst sie gleich oben mit „Probe hören“ testen.", eintrag.name)
+            } else {
+                stimmeMeldungArt = Kirigami.MessageType.Error
+                stimmeMeldung = t("Einrichten fehlgeschlagen: %1", T.ohneHtml(fehler.trim()) || code)
+            }
+        })
+    }
+
+    function stimmeEntfernen(eintrag) {
+        if (stimmeArbeitet !== "")
+            return
+        stimmeMeldung = ""
+        stimmeArbeitet = t("Entferne %1 …", eintrag.name)
+        ausfuehren("bash " + shellText(stimmenSkript) + " entfernen " + shellText(eintrag.id), (code, aus, fehler) => {
+            stimmeArbeitet = ""
+            if (code === 0) {
+                stimmeStatusLesen(aus)
+                if (cfg_speechVoice === eintrag.id)
+                    cfg_speechVoice = ""
+                probeNeuZeit.restart()
+                stimmeMeldungArt = Kirigami.MessageType.Positive
+                stimmeMeldung = t("Stimme %1 entfernt.", eintrag.name)
+            } else {
+                stimmeMeldungArt = Kirigami.MessageType.Error
+                stimmeMeldung = t("Entfernen fehlgeschlagen: %1", T.ohneHtml(fehler.trim()) || code)
+            }
+        })
+    }
+
+    // Sprachausgabe zum Probehören mit den eingestellten (noch nicht übernommenen) Werten; wie in
+    // main.qml erst zur Laufzeit geladen, damit die Seite auch ohne QtTextToSpeech funktioniert
+    property var probe: null
+    readonly property bool vorlesenAktiv: probe !== null && !cfg_speechDisabled
+    readonly property bool probeSpricht: probe !== null && probe.spricht
+    // Namen der Stimmen in der Sprache der Seite (für die Auswahl „Stimme“)
+    property var stimmenNamen: []
+    property bool probeStimmeOffen: true
+    property string probeAusstehend: ""
+    function probeStimme() {
+        if (!probe || !probe.bereit || !probeStimmeOffen)
+            return
+        probeStimmeOffen = false
+        const andereSp = uiSprache === "de" ? "en" : "de"
+        const andere = V.stimmen(probe, andereSp, Qt.locale().name).map(v => v.name)
+        const eigene = V.stimmeSetzen(probe, uiSprache, Qt.locale().name, cfg_speechVoice).map(v => v.name)
+        stimmenNamen = eigene
+        alleSystemStimmen = eigene.concat(andere)
+    }
+    function probeBereit() {
+        probeStimme()
+        if (probe && probe.bereit && probeAusstehend) {
+            const text = probeAusstehend
+            probeAusstehend = ""
+            probe.say(text)
+        }
+    }
+    function probeStimmeNeu() {
+        probeStimmeOffen = true
+        probeStimme()
+    }
+    onCfg_speechVoiceChanged: probeStimmeNeu()
+    onCfg_speechDisabledChanged: {
+        if (cfg_speechDisabled && probe && probeSpricht) {
+            probeAusstehend = ""
+            probe.stop()
+        }
+    }
+    onUiSpracheChanged: {
+        probeStimmeNeu()
+        autoSicherungenLesen()
+    }
+    function probeNeu() {
+        if (probe)
+            probe.destroy()
+        probe = null
+        probeStimmeOffen = true
+        probeAnlegen()
+    }
+    function probeSprechen() {
+        if (!probe)
+            return
+        if (probeSpricht) {
+            probeAusstehend = ""
+            return probe.stop()
+        }
+        probeStimme()
+        const stimmName = (probe.voice && probe.voice.name) ? probe.voice.name : ""
+        const text = V.sprechbar((cfg_speakGreeting ? V.vorstellung(stimmName, uiSprache) + " " : "")
+                                 + t("So klingt die Ansage. Heute höchstens 9, tiefstens 3 Grad."), uiSprache)
+        if (probe.gestoert) {
+            probeAusstehend = text
+            return probeNeu()
+        }
+        if (!probe.bereit) {
+            probeAusstehend = text
+            return
+        }
+        probe.say(text)
+    }
+    function probeAnlegen() {
+        try {
+            probe = Qt.createQmlObject("import QtQuick; import QtTextToSpeech; TextToSpeech { "
+                                       + "readonly property bool spricht: state === TextToSpeech.Speaking; "
+                                       + "readonly property bool bereit: state === TextToSpeech.Ready; "
+                                       + "readonly property bool gestoert: state === TextToSpeech.Error }",
+                                       seite, "Probe")
+        } catch (e) {
+            return
+        }
+        probe.rate = Qt.binding(() => Math.max(-1, Math.min(1, seite.cfg_speechRate / 100)))
+        probe.volume = Qt.binding(() => Math.max(0.1, Math.min(1, seite.cfg_speechVolume / 100)))
+        // Erst nach der Zustandsmeldung reagieren (sonst Bindungsschleife für „bereit“, siehe main.qml)
+        probe.bereitChanged.connect(() => Qt.callLater(probeBereit))
+        probeBereit()
+    }
 
     // Dateien schreiben und lesen über die Shell (QML selbst darf keine Dateien schreiben)
     property var befehlFertig: ({})
+    property int befehlsNr: 0
     P5.DataSource {
         id: shell
         engine: "executable"
         onNewData: (quelle, daten) => {
+            disconnectSource(quelle)
+            if (!(quelle in seite.befehlFertig))
+                return
             const fertig = seite.befehlFertig[quelle]
             delete seite.befehlFertig[quelle]
-            disconnectSource(quelle)
             if (fertig)
                 fertig(daten["exit code"], daten.stdout || "", daten.stderr || "")
         }
     }
     function ausfuehren(befehl, fertig) {
-        befehlFertig[befehl] = fertig
-        shell.connectSource(befehl)
+        befehlsNr++
+        const eindeutig = ": tuxcfg-" + befehlsNr + "; " + befehl
+        befehlFertig[eindeutig] = fertig
+        shell.connectSource(eindeutig)
     }
 
     function inDateiSichern(url) {
         const inhalt = S.datei(n => seite["cfg_" + n], mitSchluesseln.checked, Date.now())
-        ausfuehren("printf '%s' " + shellText(inhalt) + " > " + shellPfad(url), (code, aus, fehler) => {
+        const ziel = shellPfad(url)
+        // Atomar über temporäre Datei schreiben; mit API-Schlüsseln explizit 0600 erzwingen,
+        // damit auch eine vorher existierende weltlesbare Datei geschützt wird
+        const befehl = mitSchluesseln.checked
+            ? "umask 077; z=" + ziel + "; t=\"${z}.tmp.$$\"; printf '%s' " + shellText(inhalt)
+              + " > \"$t\" && chmod 600 -- \"$t\" && mv -f -- \"$t\" \"$z\" || { rm -f -- \"$t\"; exit 1; }"
+            : "z=" + ziel + "; t=\"${z}.tmp.$$\"; printf '%s' " + shellText(inhalt)
+              + " > \"$t\" && mv -f -- \"$t\" \"$z\" || { rm -f -- \"$t\"; exit 1; }"
+        ausfuehren(befehl, (code, aus, fehler) => {
             if (code === 0)
                 sicherungMelden(t("Einstellungen gesichert in %1", pfadAusUrl(url)), false)
             else
@@ -229,14 +529,7 @@ KCM.SimpleKCM {
     readonly property var anbieter: A.ANBIETER.find(a => a.id === cfg_provider) || A.ANBIETER[0]
 
     // ── Ortsliste (JSON in cfg_places) ──
-    readonly property var orte: {
-        try {
-            const o = JSON.parse(cfg_places || "[]")
-            return Array.isArray(o) ? o : []
-        } catch (e) {
-            return []
-        }
-    }
+    readonly property var orte: O.liste(cfg_places)
     function orteSetzen(liste) {
         cfg_places = JSON.stringify(liste)
     }
@@ -244,6 +537,47 @@ KCM.SimpleKCM {
         if (orte.some(o => Math.abs(o.lat - b) < 1e-4 && Math.abs(o.lon - l) < 1e-4))
             return
         orteSetzen(orte.concat([{ name: name, lat: b, lon: l }]))
+    }
+    // Zuletzt automatisch bestimmter Standort { name, lat, lon } oder null
+    readonly property var autoOrt: {
+        try {
+            const o = JSON.parse(cfg_autoPlace || "{}")
+            return typeof o.lat === "number" && isFinite(o.lat) && typeof o.lon === "number" && isFinite(o.lon) ? o : null
+        } catch (e) {
+            return null
+        }
+    }
+    function gezeigt(o) {
+        return Math.abs(o.lat - cfg_latitude) < 1e-4 && Math.abs(o.lon - cfg_longitude) < 1e-4
+    }
+    function ortZeigen(o) {
+        cfg_locationName = o.name
+        cfg_latitude = o.lat
+        cfg_longitude = o.lon
+        nameVonHand = false
+    }
+    // Ort i entfernen. Wird er gerade gezeigt, den nächsten Eintrag zeigen (sonst bliebe ein Ort
+    // stehen, der in keiner Liste mehr steht und sich nicht entfernen lässt)
+    function ortEntfernen(i) {
+        const warGezeigt = !cfg_autoActive && gezeigt(orte[i])
+        const rest = orte.filter((o, j) => j !== i)
+        orteSetzen(rest)
+        if (!warGezeigt)
+            return
+        if (rest.length)
+            ortZeigen(rest[Math.min(i, rest.length - 1)])
+        else if (cfg_autoLocation) {
+            cfg_autoActive = true
+            if (autoOrt)
+                ortZeigen(autoOrt)
+        }
+    }
+    // Automatischen Standort ausschalten; wurde er gezeigt, den ersten gespeicherten Ort zeigen
+    function standortAus() {
+        cfg_autoLocation = false
+        if (cfg_autoActive && orte.length)
+            ortZeigen(orte[0])
+        cfg_autoActive = false
     }
     function ortVerschieben(i, schritt) {
         const j = i + schritt
@@ -387,8 +721,9 @@ KCM.SimpleKCM {
                                      || a.nr - b.nr)
              .slice(0, 10).map(o => o.t)
         treffer = r.map(t => ({
-            name: t.name,
-            text: t.name + [t.admin1, t.country].filter(x => x).map(x => ", " + x).join(""),
+            // Namen von aussen: < > nicht als HTML deuten lassen
+            name: T.ohneHtml(t.name),
+            text: T.ohneHtml(t.name + [t.admin1, t.country].filter(x => x).map(x => ", " + x).join("")),
             lat: t.latitude,
             lon: t.longitude
         }))
@@ -398,7 +733,7 @@ KCM.SimpleKCM {
     Kirigami.FormLayout {
 
         // ════ Ort ════
-        Item {
+        Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Ort")
         }
@@ -460,11 +795,19 @@ KCM.SimpleKCM {
         }
 
         QQC2.TextField {
+            id: nameFeld
             Kirigami.FormData.label: seite.t("Angezeigter Name:")
             text: seite.cfg_locationName
             onTextEdited: {
                 seite.cfg_locationName = text
                 seite.nameVonHand = true
+            }
+            Connections {
+                target: seite
+                function onCfg_locationNameChanged() {
+                    if (nameFeld.text !== seite.cfg_locationName)
+                        nameFeld.text = seite.cfg_locationName
+                }
             }
         }
 
@@ -486,9 +829,40 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: seite.t("Ortsliste:")
             spacing: 0
             QQC2.Label {
-                visible: seite.orte.length === 0
+                visible: seite.orte.length === 0 && !seite.cfg_autoLocation
                 text: seite.t("Noch keine Orte gespeichert")
                 opacity: 0.7
+                font: Kirigami.Theme.smallFont
+            }
+            // Der automatische Standort steht als erster Eintrag in der Liste (auf der Karte „1/…“);
+            // ✕ schaltet ihn aus
+            RowLayout {
+                visible: seite.cfg_autoLocation
+                spacing: 0
+                Kirigami.Icon {
+                    source: "mark-location"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                }
+                QQC2.Label {
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 10 - Kirigami.Units.iconSizes.small - Kirigami.Units.smallSpacing
+                    textFormat: Text.PlainText
+                    text: seite.t("Mein Standort") + (seite.autoOrt ? ": " + seite.autoOrt.name : "")
+                    font.bold: seite.cfg_autoActive
+                }
+                // Platz der Pfeile (der Standort steht immer oben): unsichtbare Knöpfe gleicher Grösse
+                Repeater {
+                    model: 2
+                    QQC2.ToolButton { icon.name: "go-up"; opacity: 0; enabled: false; Accessible.ignored: true }
+                }
+                QQC2.ToolButton {
+                    icon.name: "list-remove"
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: seite.t("Automatischen Standort ausschalten")
+                    Accessible.name: QQC2.ToolTip.text
+                    onClicked: seite.standortAus()
+                }
             }
             Repeater {
                 model: seite.orte
@@ -522,7 +896,7 @@ KCM.SimpleKCM {
                         icon.name: "list-remove"
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.text: seite.t("Aus der Liste entfernen")
-                        onClicked: seite.orteSetzen(seite.orte.filter((o, i) => i !== ortZeile.index))
+                        onClicked: seite.ortEntfernen(ortZeile.index)
                     }
                 }
             }
@@ -540,22 +914,28 @@ KCM.SimpleKCM {
             text: seite.t("Automatisch bestimmen (über die IP-Adresse)")
             checked: seite.cfg_autoLocation
             onToggled: {
-                seite.cfg_autoLocation = checked
-                seite.cfg_autoActive = checked
+                if (checked) {
+                    seite.cfg_autoLocation = true
+                    seite.cfg_autoActive = true
+                } else {
+                    seite.standortAus()
+                }
+                checked = Qt.binding(() => seite.cfg_autoLocation)
             }
         }
 
         QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("Mehrere Orte: Auf der Karte mit ‹ › neben dem Ortsnamen, mit dem Mausrad oder im Kontextmenü "
                           + "umschalten. Der automatische Standort fragt den Dienst GeoJS nach dem ungefähren Ort deiner "
                           + "IP-Adresse (Stadt), höchstens alle 10 Minuten.")
         }
 
         // ════ Wetterdaten ════
-        Item {
+        Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Wetterdaten")
         }
@@ -566,8 +946,9 @@ KCM.SimpleKCM {
             model: A.ANBIETER
             textRole: "name"
             valueRole: "id"
-            // Als Bindung, damit eine geladene Sicherung auch die Auswahl umstellt
-            currentIndex: Math.max(0, A.ANBIETER.findIndex(a => a.id === seite.cfg_provider))
+            readonly property int soll: Math.max(0, A.ANBIETER.findIndex(a => a.id === seite.cfg_provider))
+            currentIndex: soll
+            onSollChanged: currentIndex = soll
             onActivated: seite.cfg_provider = currentValue
         }
 
@@ -577,18 +958,22 @@ KCM.SimpleKCM {
             visible: seite.cfg_provider === "openmeteo"
             model: A.MODELLE.map(m => seite.t(m.name))
             // Die Einträge hängen an der Sprache: Wechselt sie, setzt die Liste ihre Auswahl auf den ersten
-            // Eintrag zurück. Danach die Bindung an die Einstellung wiederherstellen.
+            // Eintrag zurück. onSollChanged und onModelChanged halten die Anzeige synchron (auch nach Sicherung).
             readonly property int soll: Math.max(0, A.MODELLE.findIndex(m => m.id === seite.cfg_weatherModel))
             currentIndex: soll
-            onModelChanged: Qt.callLater(() => currentIndex = Qt.binding(() => soll))
+            onSollChanged: currentIndex = soll
+            onModelChanged: Qt.callLater(() => currentIndex = soll)
             onActivated: index => seite.cfg_weatherModel = A.MODELLE[index].id
         }
 
         Kirigami.PasswordField {
+            id: schluesselFeld
             Kirigami.FormData.label: seite.t("API-Schlüssel:")
             visible: seite.anbieter.schluessel
             placeholderText: seite.t("Schlüssel von %1", seite.anbieter.name)
-            text: seite.cfg_provider === "openweathermap" ? seite.cfg_owmApiKey : seite.cfg_weatherApiKey
+            readonly property string soll: seite.cfg_provider === "openweathermap" ? seite.cfg_owmApiKey : seite.cfg_weatherApiKey
+            text: soll
+            onSollChanged: if (text !== soll) text = soll
             onTextEdited: {
                 if (seite.cfg_provider === "openweathermap")
                     seite.cfg_owmApiKey = text
@@ -613,17 +998,19 @@ KCM.SimpleKCM {
 
         QQC2.Label {
             visible: seite.cfg_provider === "metno"
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("MET Norway: kostenlos und ohne Schlüssel, für Europa sehr gut. Böen und Regenwahrscheinlichkeit gibt es nur für Skandinavien; ohne Böen fehlt die eigene Windwarnung (amtliche Warnungen bleiben).")
         }
 
         QQC2.Label {
             visible: seite.cfg_provider === "dwd"
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("Deutscher Wetterdienst: kostenlos und ohne Schlüssel. Die Werte kommen von der nächsten Vorhersagestation des DWD (MOSMIX, abgerufen über Bright Sky): sehr dicht in Deutschland, Österreich und der Schweiz, weltweit gut 5000 Stationen. Ohne Station im Umkreis von 50 km gibt es keine Daten.")
         }
 
@@ -632,21 +1019,28 @@ KCM.SimpleKCM {
             from: 10
             to: 180
             value: seite.cfg_updateInterval
-            onValueModified: seite.cfg_updateInterval = value
+            onValueModified: {
+                seite.cfg_updateInterval = value
+                value = Qt.binding(() => seite.cfg_updateInterval)
+            }
             textFromValue: (v) => v + " min"
-            valueFromText: (t) => parseInt(t)
+            valueFromText: (t) => {
+                const v = parseInt(t)
+                return isNaN(v) ? seite.cfg_updateInterval : v
+            }
         }
 
         QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("Die Anbieter erneuern ihre Daten höchstens alle 15 Minuten, die Vorhersagen "
                           + "sogar nur alle 1–3 Stunden. Häufiger abzufragen bringt keine neueren Werte.")
         }
 
         // ════ Anzeige ════
-        Item {
+        Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Anzeige")
         }
@@ -660,7 +1054,8 @@ KCM.SimpleKCM {
             // Eintrag zurück. Danach die Bindung an die Einstellung wiederherstellen.
             readonly property int soll: Math.max(0, werte.indexOf(seite.cfg_language))
             currentIndex: soll
-            onModelChanged: Qt.callLater(() => currentIndex = Qt.binding(() => soll))
+            onSollChanged: currentIndex = soll
+            onModelChanged: Qt.callLater(() => currentIndex = soll)
             onActivated: index => seite.cfg_language = werte[index]
         }
 
@@ -668,49 +1063,50 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: seite.t("Einheit:")
             text: seite.t("Fahrenheit statt Celsius")
             checked: seite.cfg_useFahrenheit
-            onToggled: seite.cfg_useFahrenheit = checked
+            onToggled: { seite.cfg_useFahrenheit = checked; checked = Qt.binding(() => seite.cfg_useFahrenheit) }
         }
 
         QQC2.CheckBox {
             Kirigami.FormData.label: seite.t("Animation:")
             text: seite.t("Wettersymbole animieren")
             checked: seite.cfg_animations
-            onToggled: seite.cfg_animations = checked
+            onToggled: { seite.cfg_animations = checked; checked = Qt.binding(() => seite.cfg_animations) }
         }
 
         QQC2.CheckBox {
             Kirigami.FormData.label: seite.t("Zusätzlich zeigen:")
             text: seite.t("Gefühlte Temperatur")
             checked: seite.cfg_feelsLike
-            onToggled: seite.cfg_feelsLike = checked
+            onToggled: { seite.cfg_feelsLike = checked; checked = Qt.binding(() => seite.cfg_feelsLike) }
         }
         QQC2.CheckBox {
             text: seite.t("Gemessene Temperatur (Schweiz, Österreich, Deutschland)")
             checked: seite.cfg_measuredTemp
-            onToggled: seite.cfg_measuredTemp = checked
+            onToggled: { seite.cfg_measuredTemp = checked; checked = Qt.binding(() => seite.cfg_measuredTemp) }
         }
         QQC2.CheckBox {
             text: seite.t("Infozeile: Sonnenauf- und -untergang, Mond, UV-Index")
             checked: seite.cfg_showDetails
-            onToggled: seite.cfg_showDetails = checked
+            onToggled: { seite.cfg_showDetails = checked; checked = Qt.binding(() => seite.cfg_showDetails) }
         }
         QQC2.CheckBox {
             enabled: seite.cfg_showDetails
             text: seite.t("Regen der nächsten 2 Stunden")
             checked: seite.cfg_rainNowcast
-            onToggled: seite.cfg_rainNowcast = checked
+            onToggled: { seite.cfg_rainNowcast = checked; checked = Qt.binding(() => seite.cfg_rainNowcast) }
         }
         QQC2.CheckBox {
             enabled: seite.cfg_showDetails
             text: seite.t("Luftqualität und Pollen")
             checked: seite.cfg_airQuality
-            onToggled: seite.cfg_airQuality = checked
+            onToggled: { seite.cfg_airQuality = checked; checked = Qt.binding(() => seite.cfg_airQuality) }
         }
 
         QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("Regen, UV-Index, Luftqualität und Pollen kommen immer von Open-Meteo, auch bei einem anderen "
                           + "Wetteranbieter. Pollen gibt es nur für Europa. Ein Klick auf einen Tag der Vorschau zeigt "
                           + "dessen Stundenwerte.") + " "
@@ -718,7 +1114,7 @@ KCM.SimpleKCM {
         }
 
         // ════ Warnungen ════
-        Item {
+        Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Warnungen")
         }
@@ -727,39 +1123,40 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: seite.t("Warnen vor:")
             text: seite.t("Wind (ab Böen von 50 km/h, auch laut Vorhersage)")
             checked: seite.cfg_windWarning
-            onToggled: seite.cfg_windWarning = checked
+            onToggled: { seite.cfg_windWarning = checked; checked = Qt.binding(() => seite.cfg_windWarning) }
         }
         QQC2.CheckBox {
             text: seite.t("Gewitter")
             checked: seite.cfg_thunderWarning
-            onToggled: seite.cfg_thunderWarning = checked
+            onToggled: { seite.cfg_thunderWarning = checked; checked = Qt.binding(() => seite.cfg_thunderWarning) }
         }
         QQC2.CheckBox {
             text: seite.t("Starkregen")
             checked: seite.cfg_rainWarning
-            onToggled: seite.cfg_rainWarning = checked
+            onToggled: { seite.cfg_rainWarning = checked; checked = Qt.binding(() => seite.cfg_rainWarning) }
         }
         QQC2.CheckBox {
             text: seite.t("Schnee")
             checked: seite.cfg_snowWarning
-            onToggled: seite.cfg_snowWarning = checked
+            onToggled: { seite.cfg_snowWarning = checked; checked = Qt.binding(() => seite.cfg_snowWarning) }
         }
         QQC2.CheckBox {
             text: seite.t("Glätte und Frost")
             checked: seite.cfg_iceWarning
-            onToggled: seite.cfg_iceWarning = checked
+            onToggled: { seite.cfg_iceWarning = checked; checked = Qt.binding(() => seite.cfg_iceWarning) }
         }
         QQC2.CheckBox {
             text: seite.t("Hitze")
             checked: seite.cfg_heatWarning
-            onToggled: seite.cfg_heatWarning = checked
+            onToggled: { seite.cfg_heatWarning = checked; checked = Qt.binding(() => seite.cfg_heatWarning) }
         }
+        Item { Kirigami.FormData.isSection: true }
         QQC2.CheckBox {
             Kirigami.FormData.label: seite.t("Amtliche Warnungen:")
             enabled: seite.warnungenAn
             text: seite.t("Schweiz (MeteoSchweiz)")
             checked: seite.cfg_meteoSwissWarnings
-            onToggled: seite.cfg_meteoSwissWarnings = checked
+            onToggled: { seite.cfg_meteoSwissWarnings = checked; checked = Qt.binding(() => seite.cfg_meteoSwissWarnings) }
         }
         QQC2.Label {
             Layout.fillWidth: true
@@ -773,22 +1170,23 @@ KCM.SimpleKCM {
             enabled: seite.warnungenAn
             text: seite.t("Österreich (GeoSphere Austria)")
             checked: seite.cfg_geoSphereWarnings
-            onToggled: seite.cfg_geoSphereWarnings = checked
+            onToggled: { seite.cfg_geoSphereWarnings = checked; checked = Qt.binding(() => seite.cfg_geoSphereWarnings) }
         }
         QQC2.CheckBox {
             enabled: seite.warnungenAn
             text: seite.t("Deutschland (Deutscher Wetterdienst)")
             checked: seite.cfg_dwdWarnings
-            onToggled: seite.cfg_dwdWarnings = checked
+            onToggled: { seite.cfg_dwdWarnings = checked; checked = Qt.binding(() => seite.cfg_dwdWarnings) }
         }
 
+        Item { Kirigami.FormData.isSection: true }
         RowLayout {
             Kirigami.FormData.label: seite.t("Benachrichtigung:")
             enabled: seite.warnungenAn
             QQC2.CheckBox {
                 text: seite.t("Bei neuer Warnung ab")
                 checked: seite.cfg_notifications
-                onToggled: seite.cfg_notifications = checked
+                onToggled: { seite.cfg_notifications = checked; checked = Qt.binding(() => seite.cfg_notifications) }
             }
             QQC2.ComboBox {
                 enabled: seite.cfg_notifications
@@ -797,7 +1195,8 @@ KCM.SimpleKCM {
                 // Eintrag zurück. Danach die Bindung an die Einstellung wiederherstellen.
                 readonly property int soll: Math.max(0, Math.min(3, seite.cfg_notifyLevel - 1))
                 currentIndex: soll
-                onModelChanged: Qt.callLater(() => currentIndex = Qt.binding(() => soll))
+                onSollChanged: currentIndex = soll
+                onModelChanged: Qt.callLater(() => currentIndex = soll)
                 onActivated: index => seite.cfg_notifyLevel = index + 1
             }
         }
@@ -805,13 +1204,14 @@ KCM.SimpleKCM {
             enabled: seite.warnungenAn && seite.cfg_notifications
             text: seite.t("auch für die anderen Orte der Ortsliste")
             checked: seite.cfg_notifyAllPlaces
-            onToggled: seite.cfg_notifyAllPlaces = checked
+            onToggled: { seite.cfg_notifyAllPlaces = checked; checked = Qt.binding(() => seite.cfg_notifyAllPlaces) }
         }
 
         QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
             wrapMode: Text.WordWrap
             opacity: 0.7
+            font: Kirigami.Theme.smallFont
             text: seite.t("Gewarnt wird vor Wetter in den nächsten 24 Stunden. Wind wertet das Widget überall selbst "
                           + "aus der Vorhersage aus; alle Warnarten kommen in den angehakten Ländern als amtliche "
                           + "Warnung des Wetterdienstes. Dafür prüft das Widget einmal je Ort, in welchem Land er liegt "
@@ -822,8 +1222,208 @@ KCM.SimpleKCM {
                   + seite.t("Für die anderen Orte der Ortsliste holt das Widget die amtlichen Warnungen ebenfalls; ein Warndreieck neben ‹ › zeigt sie an.")
         }
 
+        // ════ Vorlesen (für sehbehinderte Nutzer) ════
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: seite.t("Vorlesen")
+        }
+        QQC2.Switch {
+            Kirigami.FormData.label: seite.t("Sprachausgabe:")
+            text: seite.t("Sprachausgabe abschalten (Symbol ausblenden)")
+            checked: seite.cfg_speechDisabled
+            onToggled: { seite.cfg_speechDisabled = checked; checked = Qt.binding(() => seite.cfg_speechDisabled) }
+        }
+        QQC2.Label {
+            visible: !seite.probe && !seite.cfg_speechDisabled
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+            wrapMode: Text.WordWrap
+            text: seite.t("Zum Vorlesen fehlt die Sprachausgabe von Qt (Paket qt6-qtspeech, unter Debian und Ubuntu qml6-module-qttexttospeech). Nach der Installation Plasma neu starten.")
+        }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: seite.t("Vorlesen:")
+            enabled: seite.vorlesenAktiv
+            text: seite.t("Mit dem Tastenkürzel des Widgets vorlesen")
+            checked: seite.cfg_speakOnShortcut
+            onToggled: { seite.cfg_speakOnShortcut = checked; checked = Qt.binding(() => seite.cfg_speakOnShortcut) }
+        }
+        QQC2.CheckBox {
+            enabled: seite.vorlesenAktiv
+            text: seite.t("Mit „Hallo, ich bin …“ beginnen")
+            checked: seite.cfg_speakGreeting
+            onToggled: { seite.cfg_speakGreeting = checked; checked = Qt.binding(() => seite.cfg_speakGreeting) }
+        }
+        QQC2.CheckBox {
+            enabled: seite.vorlesenAktiv
+            text: seite.t("Die nächsten drei Tage mit vorlesen")
+            checked: seite.cfg_speakForecast
+            onToggled: { seite.cfg_speakForecast = checked; checked = Qt.binding(() => seite.cfg_speakForecast) }
+        }
+        QQC2.CheckBox {
+            enabled: seite.vorlesenAktiv && seite.warnungenAn && seite.cfg_notifications
+            text: seite.t("Neue Warnungen zusammen mit der Benachrichtigung ansagen")
+            checked: seite.cfg_speakWarnings
+            onToggled: { seite.cfg_speakWarnings = checked; checked = Qt.binding(() => seite.cfg_speakWarnings) }
+        }
+        Item { Kirigami.FormData.isSection: true }
+        RowLayout {
+            Kirigami.FormData.label: seite.t("Stimme:")
+        QQC2.ComboBox {
+            id: stimmeWahl
+            enabled: seite.vorlesenAktiv && seite.stimmenNamen.length > 0
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            // Gibt es natürliche Stimmen (Piper), stehen nur sie zur Wahl, mit ihrem Namen („Thorsten“);
+            // die erste ist die automatische Wahl (siehe V.stimmeSetzen). Sonst „Automatisch“ und alle
+            // Stimmen der Sprache.
+            readonly property var natuerliche: seite.stimmenNamen.filter(n => V.natuerlich(n))
+            readonly property bool nurNatuerliche: natuerliche.length > 0
+            readonly property var namen: nurNatuerliche ? natuerliche : [""].concat(seite.stimmenNamen)
+            model: namen.map(n => {
+                if (!n)
+                    return seite.t("Automatisch")
+                const basis = V.stimmenName(n)
+                const doppelt = V.natuerlich(n) && namen.filter(x => x && V.stimmenName(x) === basis).length > 1
+                const zusatz = doppelt ? String(n).split("-").slice(2).join("-") : ""
+                return zusatz ? basis + " (" + zusatz + ")" : basis
+            })
+            // Unbekannte oder nicht mehr vorhandene Stimme: die automatische Wahl (erster Eintrag)
+            readonly property int soll: Math.max(0, namen.indexOf(seite.cfg_speechVoice))
+            currentIndex: soll
+            onSollChanged: currentIndex = soll
+            onModelChanged: Qt.callLater(() => currentIndex = soll)
+            onActivated: index => seite.cfg_speechVoice = namen[index]
+            Accessible.name: seite.t("Stimme")
+        }
+        QQC2.Button {
+            enabled: seite.vorlesenAktiv
+            icon.name: seite.probeSpricht ? "media-playback-stop" : "text-speak"
+            text: seite.probeSpricht ? seite.t("Vorlesen beenden") : seite.t("Probe hören")
+            onClicked: seite.probeSprechen()
+        }
+        }
+        RowLayout {
+            Kirigami.FormData.label: seite.t("Tempo:")
+            enabled: seite.vorlesenAktiv
+            QQC2.Slider {
+                id: tempoRegler
+                from: -50; to: 50; stepSize: 10
+                snapMode: QQC2.Slider.SnapAlways
+                value: seite.cfg_speechRate
+                onMoved: { seite.cfg_speechRate = Math.round(value); value = Qt.binding(() => seite.cfg_speechRate) }
+                Accessible.name: seite.t("Tempo")
+            }
+            QQC2.Label {
+                text: seite.cfg_speechRate === 0 ? seite.t("normal")
+                      : (seite.cfg_speechRate > 0 ? "+" : "") + seite.cfg_speechRate + " %"
+            }
+        }
+        RowLayout {
+            Kirigami.FormData.label: seite.t("Lautstärke:")
+            enabled: seite.vorlesenAktiv
+            QQC2.Slider {
+                from: 10; to: 100; stepSize: 10
+                snapMode: QQC2.Slider.SnapAlways
+                value: seite.cfg_speechVolume
+                onMoved: { seite.cfg_speechVolume = Math.round(value); value = Qt.binding(() => seite.cfg_speechVolume) }
+                Accessible.name: seite.t("Lautstärke")
+            }
+            QQC2.Label {
+                text: seite.cfg_speechVolume + " %"
+            }
+        }
+        ColumnLayout {
+            Kirigami.FormData.label: seite.t("Natürliche Stimmen:")
+            enabled: seite.vorlesenAktiv
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: V.KATALOG
+                RowLayout {
+                    id: katalogZeile
+                    required property var modelData
+                    readonly property bool vonTux: seite.stimmeStatus.installiert.indexOf(modelData.id) >= 0
+                    readonly property bool imSystem: seite.alleSystemStimmen.indexOf(modelData.id) >= 0
+                    readonly property int groesseMb: modelData.mb + (seite.stimmeStatus.piper ? 0 : 25)
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 12
+                        wrapMode: Text.WordWrap
+                        text: katalogZeile.modelData.name + " (" + seite.t(katalogZeile.modelData.art) + " · " + katalogZeile.modelData.lizenz + ")"
+                        font.bold: seite.cfg_speechVoice === katalogZeile.modelData.id
+                    }
+                    QQC2.Label {
+                        visible: !katalogZeile.vonTux && katalogZeile.imSystem
+                        text: seite.t("Bereits vorhanden")
+                        opacity: 0.7
+                        font: Kirigami.Theme.smallFont
+                    }
+                    QQC2.Button {
+                        visible: katalogZeile.vonTux
+                        enabled: seite.stimmeArbeitet === ""
+                        icon.name: "edit-delete"
+                        text: seite.t("Entfernen")
+                        onClicked: seite.stimmeEntfernen(katalogZeile.modelData)
+                    }
+                    QQC2.Button {
+                        visible: !katalogZeile.vonTux && !katalogZeile.imSystem
+                        enabled: seite.stimmeStatus.ok && seite.stimmeArbeitet === ""
+                        icon.name: "download"
+                        text: seite.t("Installieren (~%1 MB)", katalogZeile.groesseMb)
+                        onClicked: seite.stimmeInstallieren(katalogZeile.modelData)
+                    }
+                }
+            }
+            RowLayout {
+                visible: seite.stimmeArbeitet !== ""
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.BusyIndicator {
+                    running: parent.visible
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                QQC2.Label {
+                    text: seite.stimmeArbeitet
+                }
+            }
+            Kirigami.InlineMessage {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+                visible: seite.stimmeMeldung !== ""
+                type: seite.stimmeMeldungArt
+                text: seite.stimmeMeldung
+                showCloseButton: true
+                onVisibleChanged: if (!visible) seite.stimmeMeldung = ""
+            }
+            QQC2.Label {
+                visible: seite.stimmeStatus.fehler !== ""
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+                wrapMode: Text.WordWrap
+                opacity: 0.8
+                font: Kirigami.Theme.smallFont
+                text: seite.stimmeStatus.fehler.indexOf("arch:") === 0
+                      ? seite.t("Piper gibt es nur für 64-Bit-PCs (x86_64) und ARM64.")
+                      : seite.t("Zum Installieren natürlicher Stimmen fehlt speech-dispatcher (oder sd_generic / Audio-Player / curl / sha256sum).")
+            }
+            QQC2.Label {
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                text: seite.t("Lädt bei Bedarf Piper (MIT, ~25 MB) und die gewählte Stimme von GitHub bzw. Hugging Face in deinen Benutzerordner (mit SHA-256-Prüfung, ohne Root-Rechte).")
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            text: seite.t("Vorlesen startet mit dem Lautsprecher oben rechts auf der Karte, im Menü des Widgets (Rechtsklick) oder mit dem Tastenkürzel (links unter „Tastenkürzel“). Ein zweites Mal beendet es.")
+        }
+
         // ════ Aussehen ════
-        Item {
+        Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Aussehen")
         }
@@ -835,7 +1435,8 @@ KCM.SimpleKCM {
             // Eintrag zurück. Danach die Bindung an die Einstellung wiederherstellen.
             readonly property int soll: Math.max(0, Fa.SCHEMEN.findIndex(f => f.id === seite.cfg_colorScheme))
             currentIndex: soll
-            onModelChanged: Qt.callLater(() => currentIndex = Qt.binding(() => soll))
+            onSollChanged: currentIndex = soll
+            onModelChanged: Qt.callLater(() => currentIndex = soll)
             onActivated: index => seite.cfg_colorScheme = Fa.SCHEMEN[index].id
         }
         // Vorschau: Verlauf mit Schimmer unten links wie auf der Karte
@@ -848,9 +1449,9 @@ KCM.SimpleKCM {
             clip: true
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: seite.verlauf[0] }
-                GradientStop { position: 0.5; color: seite.verlauf[1] }
-                GradientStop { position: 1.0; color: seite.verlauf[2] }
+                GradientStop { position: 0.0; color: seite.vorschauVerlauf[0] }
+                GradientStop { position: 0.5; color: seite.vorschauVerlauf[1] }
+                GradientStop { position: 1.0; color: seite.vorschauVerlauf[2] }
             }
             Rectangle {
                 x: -width / 2; y: parent.height - height / 2
@@ -859,7 +1460,7 @@ KCM.SimpleKCM {
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: Qt.alpha(seite.schimmer, 0) }
-                    GradientStop { position: 0.5; color: Qt.alpha(seite.schimmer, 0.55) }
+                    GradientStop { position: 0.5; color: Qt.alpha(seite.schimmer, seite.cfg_lightCard ? 0.3 : 0.55) }
                     GradientStop { position: 1.0; color: Qt.alpha(seite.schimmer, 0) }
                 }
                 opacity: 0.8
@@ -868,12 +1469,12 @@ KCM.SimpleKCM {
                 anchors.fill: parent
                 radius: parent.radius
                 color: "transparent"
-                border.color: Qt.rgba(1, 1, 1, 0.25)
+                border.color: seite.cfg_lightCard ? Qt.rgba(0.11, 0.12, 0.20, 0.22) : Qt.rgba(1, 1, 1, 0.25)
             }
             Text {
                 anchors.centerIn: parent
                 text: "17 °C  ·  " + seite.t("Überwiegend sonnig")
-                color: "white"
+                color: seite.cfg_lightCard ? "#1B1F33" : "white"
                 font.pixelSize: Kirigami.Units.gridUnit * 0.95
                 font.weight: Font.Medium
             }
@@ -936,14 +1537,14 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: seite.t("Helle Karte:")
             text: seite.t("Dunkle Schrift auf heller Karte (für helle Hintergrundbilder)")
             checked: seite.cfg_lightCard
-            onToggled: seite.cfg_lightCard = checked
+            onToggled: { seite.cfg_lightCard = checked; checked = Qt.binding(() => seite.cfg_lightCard) }
         }
 
         QQC2.CheckBox {
             Kirigami.FormData.label: seite.t("Glas-Effekt:")
             text: seite.t("Hintergrundbild verschwommen durchscheinen lassen")
             checked: seite.cfg_glassEffect
-            onToggled: seite.cfg_glassEffect = checked
+            onToggled: { seite.cfg_glassEffect = checked; checked = Qt.binding(() => seite.cfg_glassEffect) }
         }
 
         RowLayout {
@@ -953,8 +1554,9 @@ KCM.SimpleKCM {
                 from: 0
                 to: 100
                 stepSize: 1
+                snapMode: QQC2.Slider.SnapAlways
                 value: seite.cfg_glassTint
-                onMoved: seite.cfg_glassTint = value
+                onMoved: { seite.cfg_glassTint = Math.round(value); value = Qt.binding(() => seite.cfg_glassTint) }
             }
             QQC2.Label {
                 text: seite.cfg_glassTint + " %"
@@ -968,8 +1570,9 @@ KCM.SimpleKCM {
                 from: 0
                 to: 60
                 stepSize: 1
+                snapMode: QQC2.Slider.SnapAlways
                 value: seite.cfg_glassDarken
-                onMoved: seite.cfg_glassDarken = value
+                onMoved: { seite.cfg_glassDarken = Math.round(value); value = Qt.binding(() => seite.cfg_glassDarken) }
             }
             QQC2.Label {
                 text: seite.cfg_glassDarken + " %"
@@ -983,24 +1586,56 @@ KCM.SimpleKCM {
                 from: 20
                 to: 100
                 stepSize: 1
+                snapMode: QQC2.Slider.SnapAlways
                 value: seite.cfg_backgroundOpacity
-                onMoved: seite.cfg_backgroundOpacity = value
+                onMoved: { seite.cfg_backgroundOpacity = Math.round(value); value = Qt.binding(() => seite.cfg_backgroundOpacity) }
             }
             QQC2.Label {
                 text: seite.cfg_backgroundOpacity + " %"
             }
         }
 
-        // ── Neue Versionen: nur ein Hinweis, heruntergeladen wird nichts ──
+        // ── Neue Versionen: nur manuelle Suche auf Wunsch, heruntergeladen wird nichts ──
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: seite.t("Neue Versionen")
         }
+        RowLayout {
+            Kirigami.FormData.label: seite.t("Updates:")
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.Button {
+                icon.name: "system-software-update"
+                text: seite.t("Jetzt nach Updates suchen")
+                enabled: !seite.updateLaeuft
+                onClicked: seite.updateJetztSuchen()
+            }
+            QQC2.BusyIndicator {
+                visible: seite.updateLaeuft
+                running: visible
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+            QQC2.Label {
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                textFormat: Text.PlainText
+                text: seite.t("Installierte Version: %1", seite.eigeneVersion)
+            }
+        }
+        Kirigami.InlineMessage {
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+            visible: seite.updateMeldung !== ""
+            type: seite.updateMeldungArt
+            text: seite.updateMeldung
+            showCloseButton: true
+            actions: seite.updateDownloadUrl !== "" ? [updateDownloadAktion] : []
+            onVisibleChanged: if (!visible) { seite.updateMeldung = ""; seite.updateDownloadUrl = "" }
+        }
         QQC2.CheckBox {
-            Kirigami.FormData.label: seite.t("Update-Hinweis:")
-            text: seite.t("Auf GitHub nach neuen Versionen suchen")
-            checked: seite.cfg_checkUpdates
-            onToggled: seite.cfg_checkUpdates = checked
+            Kirigami.FormData.label: seite.t("Beim Start fragen:")
+            text: seite.t("Beim Start in der Wetterkarte fragen, ob nach Updates gesucht werden soll")
+            checked: seite.cfg_askUpdateOnStart
+            onToggled: { seite.cfg_askUpdateOnStart = checked; checked = Qt.binding(() => seite.cfg_askUpdateOnStart) }
         }
         QQC2.Label {
             Layout.fillWidth: true
@@ -1008,7 +1643,7 @@ KCM.SimpleKCM {
             wrapMode: Text.WordWrap
             opacity: 0.7
             font: Kirigami.Theme.smallFont
-            text: seite.t("Einmal am Tag fragt das Widget bei GitHub nach der neuesten Version. Ist sie neuer, erscheint ein Hinweis mit einem Link zur Download-Seite. Das Widget lädt und installiert nichts selbst.")
+            text: seite.t("Die automatische Update-Suche ist abgeschaltet. Tux-Wetter fragt nur auf deinen ausdrücklichen Wunsch bei GitHub nach neuen Versionen und lädt nichts selbst herunter.")
         }
 
         // ── Sicherung: Plasma löscht die Einstellungen mit dem Widget ──

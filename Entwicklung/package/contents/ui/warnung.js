@@ -155,18 +155,24 @@ function parameter(info, name) {
 }
 
 function ausMeteoAlarm(antwort, jetztMs, b, l, sp) {
-    const meldungen = ((antwort && antwort.warnings) || []).map(w => w.alert).filter(a => a && a.status === "Actual")
-    // Ersetzte oder aufgehobene Meldungen: references = "Absender,Kennung,Zeit …"
+    const meldungen = ((antwort && Array.isArray(antwort.warnings)) ? antwort.warnings : [])
+        .map(w => w && w.alert).filter(a => a && a.status === "Actual")
+    // Ersetzte oder aufgehobene Meldungen: references = "Absender,Kennung,Zeit …" (Zeichenkette oder Liste)
     const ersetzt = {}
-    for (const a of meldungen)
-        for (const r of String(a.references || "").split(/\s+/))
+    for (const a of meldungen) {
+        const refs = Array.isArray(a.references) ? a.references.join(" ") : String(a.references || "")
+        for (const r of refs.split(/\s+/))
             if (r.split(",")[1])
                 ersetzt[r.split(",")[1]] = true
+    }
     const liste = [], gesehen = {}
     for (const a of meldungen) {
         if (a.msgType === "Cancel" || ersetzt[a.identifier] || !a.info || !a.info.length)
             continue
-        const info = a.info.find(i => String(i.language).toLowerCase().indexOf(sp === "en" ? "en" : "de") === 0) || a.info[0]
+        const infos = Array.isArray(a.info) ? a.info.filter(i => i && typeof i === "object") : []
+        const info = infos.find(i => String(i.language).toLowerCase().indexOf(sp === "en" ? "en" : "de") === 0) || infos[0]
+        if (!info)
+            continue
         let typ = METEOALARM_ART[parseInt(parameter(info, "awareness_type"))]
         const stufeMa = parseInt(parameter(info, "awareness_level"))
         if (!typ || !(stufeMa >= 2))
@@ -177,7 +183,8 @@ function ausMeteoAlarm(antwort, jetztMs, b, l, sp) {
         const von = Date.parse(info.onset || info.effective || a.sent), bis = Date.parse(info.expires || "") || von + 24 * 3600000
         if (isNaN(von) || !bald(von, bis, jetztMs))
             continue
-        const flaechen = (info.area || []).reduce((alle, f) => alle.concat(f.polygon || []), [])
+        const areas = Array.isArray(info.area) ? info.area : (info.area && typeof info.area === "object" ? [info.area] : [])
+        const flaechen = areas.reduce((alle, f) => alle.concat((f && f.polygon) || []), [])
         if (!flaechen.some(p => imPolygon(b, l, polygonPunkte(p))))
             continue
         const stufe = stufeMa >= 4 ? (info.severity === "Extreme" ? 4 : 3) : stufeMa - 1
@@ -187,8 +194,8 @@ function ausMeteoAlarm(antwort, jetztMs, b, l, sp) {
             continue
         gesehen[schluessel] = true
         const text = [info.description, info.instruction].filter(x => x).join("\n").trim()
-        liste.push({ typ: typ, stufe: stufe, titel: titel, original: true, kmh: 0, von: von, bis: bis,
-                     quelle: "MeteoSchweiz", ueber: "MeteoAlarm", amtlich: true, info: text })
+        liste.push({ typ: typ, stufe: stufe, titel: T.ohneHtml(titel), original: true, kmh: 0, von: von, bis: bis,
+                     quelle: "MeteoSchweiz", ueber: "MeteoAlarm", amtlich: true, info: T.ohneHtml(text) })
     }
     return liste
 }
@@ -211,14 +218,14 @@ function ausGeoSphere(antwort, jetztMs) {
         const art = GEOSPHERE_ART[Number(p.warntypid || roh.wtype)]
         if (!art)
             continue
-        const ms = s => (Number(s) > 1e11 ? Number(s) : Number(s) * 1000)
+        const ms = s => (s === null || s === undefined || s === "" ? NaN : (Number(s) > 1e11 ? Number(s) : Number(s) * 1000))
         const von = ms(roh.start), bis = ms(roh.end)
-        if (isNaN(von) || isNaN(bis) || !bald(von, bis, jetztMs))
+        if (!von || !bis || isNaN(von) || isNaN(bis) || !bald(von, bis, jetztMs))
             continue
         const stufe = Math.max(1, Math.min(3, Number(p.warnstufeid || roh.wlevel) || 1))
         const zahlen = (String(p.text || "").match(/\d+(?=\s*km\/h)/g) || []).map(Number)
         liste.push({ typ: art[0], stufe: stufe, titel: art[1], kmh: zahlen.length ? Math.max(...zahlen) : 0,
-                     von: von, bis: bis, quelle: "GeoSphere", amtlich: true, info: String(p.text || "") })
+                     von: von, bis: bis, quelle: "GeoSphere", amtlich: true, info: T.ohneHtml(p.text || "") })
     }
     return liste
 }
@@ -254,17 +261,19 @@ function dwdArt(gruppe) {
 // Warnungen aus der DWD-Antwort, die jetzt oder in den nächsten 24 Stunden gelten
 function ausDwd(antwort, jetztMs) {
     const liste = []
-    for (const f of (antwort && antwort.features) || []) {
+    for (const f of (antwort && Array.isArray(antwort.features) ? antwort.features : [])) {
+        if (!f)
+            continue
         const p = f.properties || {}
         const typ = dwdArt(p.EC_GROUP)
         if (!typ)
             continue
-        const von = Date.parse(p.ONSET), bis = p.EXPIRES ? Date.parse(p.EXPIRES) : von + 24 * 3600000
-        if (!bald(von, bis, jetztMs))
+        const von = Date.parse(p.ONSET), bis = Date.parse(p.EXPIRES || "") || (von + 24 * 3600000)
+        if (isNaN(von) || !bald(von, bis, jetztMs))
             continue
         // „WINDBÖEN“ → „Windböen“, „SCHWERE STURMBÖEN“ → „Schwere Sturmböen“ (jedes Wort gross)
         const titel = String(p.EVENT || TYPEN[typNr(typ)].name).toLowerCase().replace(/(^|\s)(\S)/g, (x, a, b) => a + b.toUpperCase())
-        liste.push({ typ: typ, stufe: DWD_STUFE[p.SEVERITY] || 1, titel: titel,
+        liste.push({ typ: typ, stufe: DWD_STUFE[p.SEVERITY] || 1, titel: T.ohneHtml(titel),
                      kmh: dwdBoe(p), von: von, bis: bis, quelle: "DWD", amtlich: true })
     }
     return liste
@@ -289,7 +298,20 @@ function ausVorhersage(boeen) {
 // Liegt die eigene höher als die amtliche, hängt sie als vorhersage an der amtlichen.
 function staerkste(amtliche, eigene) {
     if (amtliche && amtliche.length) {
-        const a = amtliche.reduce((x, y) => (y.stufe > x.stufe ? y : x))
+        const hoechste = Math.max(...amtliche.map(x => x.stufe))
+        // Gleich starke Warnungen, die sich überlappen oder aneinander anschliessen (z. B. DWD: Frost bis 02:00
+        // und Frost bis 10:00), als eine zeigen: vom frühesten Beginn bis zum Ende der letzten
+        const gleich = amtliche.filter(x => x.stufe === hoechste).sort((x, y) => x.von - y.von)
+        let a = gleich[0], bis = a.bis, kmh = a.kmh || 0
+        for (const w of gleich.slice(1))
+            if (w.von <= bis + 60000) {
+                if (w.bis > bis)
+                    bis = w.bis
+                if ((w.kmh || 0) > kmh)
+                    kmh = w.kmh
+            }
+        if (bis > a.bis || kmh > (a.kmh || 0))
+            a = Object.assign({}, a, { bis: bis, kmh: kmh })
         return eigene && eigene.stufe > a.stufe ? Object.assign({}, a, { vorhersage: eigene }) : a
     }
     return eigene || null

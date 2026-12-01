@@ -50,18 +50,22 @@ function zeitpunkt(text, versatzSek) {
 //     versatz, hoehe (m, null = unbekannt), datum ("JJJJ-MM-TT" am Ort), sonnenAuf, sonnenUnter }
 function ausRegen(d) {
     const m = d.minutely_15 || {}
+    const nied = Array.isArray(m.precipitation) ? m.precipitation : []
     const regen = []
     for (let i = 0; i < (m.time || []).length; i++)
-        if (m.precipitation[i] !== null && m.precipitation[i] !== undefined)
+        if (nied[i] !== null && nied[i] !== undefined)
             // versatz nur bei fremder Zeitzone; sonst zeigt uhr() die Systemzeit
-            regen.push({ zeit: zeitpunkt(m.time[i], d.utc_offset_seconds), mm: m.precipitation[i],
+            regen.push({ zeit: zeitpunkt(m.time[i], d.utc_offset_seconds), mm: nied[i],
                          versatz: wieSystemzeit(d.utc_offset_seconds) ? undefined : d.utc_offset_seconds || 0 })
     const t = d.daily || {}
     const uv = t.uv_index_max ? t.uv_index_max[0] : null
-    const uhr = s => (s ? String(s).substring(11, 16) : "")
+    // Polarnacht/Mitternachtssonne: gleicher Zeitpunkt für Auf- und Untergang → keiner (siehe anbieter.js)
+    const auf = typeof (t.sunrise && t.sunrise[0]) === "string" ? t.sunrise[0] : ""
+    const unter = typeof (t.sunset && t.sunset[0]) === "string" ? t.sunset[0] : ""
+    const sonne = auf && unter && auf !== unter ? { auf: auf.substring(11, 16), unter: unter.substring(11, 16) } : { auf: "", unter: "" }
     return { regen: regen, uv: uv === undefined ? null : uv, versatz: d.utc_offset_seconds || 0,
              hoehe: d.elevation === undefined || d.elevation === null || isNaN(d.elevation) ? null : d.elevation,
-             datum: t.time ? t.time[0] : "", sonnenAuf: t.sunrise ? uhr(t.sunrise[0]) : "", sonnenUnter: t.sunset ? uhr(t.sunset[0]) : "" }
+             datum: t.time ? t.time[0] : "", sonnenAuf: sonne.auf, sonnenUnter: sonne.unter }
 }
 
 // → { eaqi (null = unbekannt), pollen: [{ name, wert, stufe }] oder null ausserhalb Europas }
@@ -159,7 +163,8 @@ function regenKurz(regen, jetztMs, sp) {
 
 // Für den Tooltip: jede Viertelstunde mit Menge
 function regenLang(regen, jetztMs, sp) {
-    return naechsteZwei(regen, jetztMs).map(r => uhr(r, r.zeit) + "  " + (r.mm >= NASS ? r.mm.toFixed(1) + " mm" : "–")).join("\n")
+    const zahl = mm => { const s = mm.toFixed(1); return sp === "en" ? s : s.replace(".", ",") }
+    return naechsteZwei(regen, jetztMs).map(r => uhr(r, r.zeit) + "  " + (r.mm >= NASS ? zahl(r.mm) + " mm" : "–")).join("\n")
            + "\n" + T.t(sp, "Niederschlag je Viertelstunde (Open-Meteo)")
 }
 
@@ -175,7 +180,8 @@ function mondAdresse(breite, laenge, datum, versatz) {
 function ausMond(d) {
     const p = d.properties || {}
     const uhr = x => (x && x.time ? String(x.time).substring(11, 16) : "")
-    return { auf: uhr(p.moonrise), unter: uhr(p.moonset), phase: p.moonphase === undefined ? null : p.moonphase }
+    return { auf: uhr(p.moonrise), unter: uhr(p.moonset),
+             phase: typeof p.moonphase === "number" && isFinite(p.moonphase) ? p.moonphase : null }
 }
 
 // Beleuchteter Anteil der Mondscheibe in % (0 bei Neumond, 100 bei Vollmond)

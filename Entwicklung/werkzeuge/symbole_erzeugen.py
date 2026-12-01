@@ -45,6 +45,9 @@ WOLKE = "M17 52 A9 9 0 0 1 17 34 A13 13 0 0 1 41 29 A11 11 0 0 1 51 52 Z"
 BLITZ = "M34 40 L25 52 L32 52 L28 61 L40 47 L33 47 L37 40 Z"
 
 
+# Lizenzangabe in jeder erzeugten Datei (REUSE/SPDX)
+LIZENZ = "<!-- SPDX-FileCopyrightText: 2026 R. Bruns -->\n<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n"
+
 def svg(inhalt):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n{DEFS}\n{inhalt}\n</svg>\n'
 
@@ -171,7 +174,7 @@ EXTRA = {
 if __name__ == "__main__":
     ZIEL.mkdir(parents=True, exist_ok=True)
     for name, inhalt in SYMBOLE.items():
-        (ZIEL / f"{name}.svg").write_text(svg(inhalt))
+        (ZIEL / f"{name}.svg").write_text(LIZENZ + svg(inhalt))
     for name, inhalt in {**EXTRA, **SONNE_EINZELN}.items():
-        (ZIEL / f"{name}.svg").write_text(inhalt)
+        (ZIEL / f"{name}.svg").write_text(LIZENZ + inhalt)
     print(f"{len(SYMBOLE) + len(EXTRA) + len(SONNE_EINZELN)} Symbole nach {ZIEL} geschrieben")

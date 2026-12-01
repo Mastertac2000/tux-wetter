@@ -1,6 +1,7 @@
 # Veroeffentlichung nicht gewuenscht
 Entwicklung/Sicherung/
 Programm/*.plasmoid
+Programm/Vorversion-*/
 fehler/
 __pycache__/
 *.pyc

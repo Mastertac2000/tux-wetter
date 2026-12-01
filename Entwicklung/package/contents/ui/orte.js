@@ -41,7 +41,8 @@ function ausGeoJs(d, ersatzName) {
     const b = Math.round(+d.latitude * 10000) / 10000, l = Math.round(+d.longitude * 10000) / 10000
     if (!isFinite(b) || !isFinite(l) || (b === 0 && l === 0) || d.latitude === undefined || d.longitude === undefined)
         return null
-    return { name: d.city || d.region || ersatzName, lat: b, lon: l }
+    // Name von aussen: < > nicht als HTML deuten lassen (siehe sprache.js ohneHtml)
+    return { name: String(d.city || d.region || ersatzName).replace(/</g, "‹").replace(/>/g, "›"), lat: b, lon: l }
 }
 
 // Ungefähre Entfernung in km (für kleine Abstände genau genug)

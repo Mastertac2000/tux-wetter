@@ -1,4 +1,4 @@
-# Tux-Wetter V1.7 (KDE-Version) – Schnellinstallation
+# Tux-Wetter V1.8 (KDE-Version) – Schnellinstallation
 
 Wetter-Widget für den KDE-Plasma-Desktop. Voraussetzung: **KDE Plasma 6**.
 
@@ -19,11 +19,28 @@ Wetter-Widget für den KDE-Plasma-Desktop. Voraussetzung: **KDE Plasma 6**.
 
 Fertig.
 
-**Neue Version:** wieder doppelt auf `Tux-Wetter-installieren.sh` aus dem neuen Ordner klicken. Die
-Einstellungen bleiben.
+## 3. Vorlesen (freiwillig)
 
-Alles Weitere – Installation im Terminal, Warnungen, mehrere Orte, Farben, Anbieter – steht in
+Der **Lautsprecher** oben rechts auf der Karte liest das Wetter vor (lässt sich in den Einstellungen unter
+**Vorlesen → Sprachausgabe abschalten** samt Symbol komplett ausblenden). Für eine natürliche Offline-Stimme
+(*Thorsten*, *Kerstin*, *Cori* oder *Joe*) in den Widget-Einstellungen unter **Vorlesen → Natürliche Stimmen**
+auf **Installieren** klicken – oder alternativ im Ordner **Veröffentlichung** doppelt auf
+`Tux-Wetter-Stimme-installieren.sh` klicken → **Ausführen** und die Frage mit **Ja** beantworten.
+
+## 4. Updates
+
+Die automatische Hintergrund-Suche nach Updates ist abgeschaltet. Beim Start blendet Tux-Wetter in der
+Wetterkarte ein kleines Fenster ein und fragt, ob bei GitHub nach einer neueren Version gesucht werden soll
+(abschaltbar unter **Einstellungen → Neue Versionen**; dort lässt sich die Suche auch jederzeit manuell starten).
+
+**Neue Version einspielen:** wieder doppelt auf `Tux-Wetter-installieren.sh` aus dem neuen Ordner klicken. Die
+Einstellungen bleiben erhalten.
+
+Alles Weitere – Installation im Terminal, Warnungen, mehrere Orte, Vorlesen, Farben, Anbieter – steht in
 **Anleitung 2 – Ausführlich**.
+
+> Tux-Wetter ist freie Software (GPL-3.0-or-later) ohne jede Gewährleistung. Die Warnungen im Widget
+> ersetzen keine amtliche Unwetterwarnung.
 
 ---
 

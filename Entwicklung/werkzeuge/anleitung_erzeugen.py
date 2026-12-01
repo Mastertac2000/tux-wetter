@@ -30,6 +30,12 @@ def anleitung(mit_sicherung):
 
 Erstellt 2026 von R. Bruns · Lizenz GPL-3.0-or-later
 
+> **Haftungsausschluss:** Tux-Wetter ist freie Software und wird ohne jede Gewährleistung
+> bereitgestellt (GPL-3.0-or-later, Abschnitte 15 und 16). Alle Wetterdaten, Vorhersagen und Warnungen
+> stammen von den genannten Diensten und können falsch, unvollständig oder veraltet sein. Die Warnungen
+> im Widget **ersetzen keine amtliche Unwetterwarnung**; massgebend sind die Warnungen und Anweisungen
+> der Wetterdienste und Behörden.
+
 Tux-Wetter ist ein Wetter-Widget für den KDE-Plasma-Desktop. Es zeigt das aktuelle Wetter, die
 nächsten Stunden und fünf Tage Vorschau auf einer Karte im Glas-Look – mit Warnungen, gemessener
 Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
@@ -45,35 +51,34 @@ Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
 
 **Neu**
 
-- **Hinweis auf neue Versionen:** Einmal am Tag fragt das Widget bei GitHub nach, ob es eine neuere
-  Version gibt. Wenn ja, erscheint auf der Karte ein Hinweis mit zwei Knöpfen:
-  **Download-Seite öffnen** und **Diese Version überspringen**. Nach dem Öffnen der Download-Seite
-  erinnert das Widget nach drei Tagen erneut, falls die neue Version dann noch nicht installiert ist.
-  Heruntergeladen oder installiert wird dabei nichts – das bleibt in der eigenen Hand
-  ([Kapitel 14](#k14)). In der Leiste zeigt ein grüner Kreis mit Pfeil am Symbol die neue Version an
-  ([Kapitel 9](#k9)). Abschalten lässt sich der Hinweis in den Einstellungen unter
-  **Neue Versionen** ([Kapitel 10](#k10)).
-- **Über & Unterstützen:** Einheitlicher Hinweis mit direktem PayPal-Link (`paypal.me`) im Reiter
-  **Über**, in den Einstellungen unter **Unterstützen**, in der README und in den Anleitungen.
+- **Vorlesen für sehbehinderte Menschen:** Ein Klick auf den **Lautsprecher** oben rechts auf der Karte
+  liest das Wetter vor – Ort, Wetterlage, Temperatur, Höchst- und Tiefstwert, Regen, Wind, Warnungen und
+  auf Wunsch die nächsten drei Tage. Ebenso über das Rechtsklick-Menü (**Wetter vorlesen**) und ein
+  eigenes Tastenkürzel. Neue Warnungen lassen sich zusammen mit der Benachrichtigung ansagen
+  ([Kapitel 10](#k10)).
+- **Natürliche Stimme Thorsten:** Das neue Programm `Tux-Wetter-Stimme-installieren.sh` richtet mit einem
+  Doppelklick die freie Stimme Thorsten ein – ohne Administratorrechte ([Kapitel 10](#k10)).
+- **Bildschirmleser:** Die Karte hat Beschreibungen für Bildschirmleser wie Orca, z. B. „14 Uhr:
+  Bedeckt, 7 Grad“; Tage, Warnband und Ortswechsel lassen sich auch damit bedienen.
+- **Mein Standort in der Ortsliste:** Der automatisch bestimmte Standort steht jetzt als erster Eintrag
+  in der Ortsliste der Einstellungen und lässt sich dort mit ✕ ausschalten ([Kapitel 8](#k8)).
 
 **Verbessert**
 
-- **Zuverlässigere Netzabfragen:** Zeitlimits (Timeouts) verhindern hängende Verbindungen bei allen
-  Wetter-, Warn-, Zusatz-, Standort- und Suchabfragen; MET Norway erhält eine regelkonforme
-  Kontaktkennung im User-Agent.
-- **Sicherheit & Robustheit:** GitHub-Update-Links werden vor dem Öffnen auf `https://github.com/`
-  geprüft; Dateisicherungen prüfen Wertebereiche, schützen vor Sonderzeichen (`%`, `-`) im Dateinamen
-  und bereinigen abgelaufene Cache- und Meldungseinträge im lokalen Speicher automatisch.
-- **Transparenz & Lizenz:** GPL-Gewährleistungsausschluss in den Einstellungen und in der README
-  ergänzt; fehlende englische Farbnamen (`Teal`, `Burgundy`, `Graphite`) nachgetragen.
+- **Übersichtlichere Einstellungen:** Alle Abschnitte mit Trennlinie und Überschrift, Erklärtexte
+  einheitlich klein und grau, neuer Abschnitt **Vorlesen** ([Kapitel 11](#k11)).
 
 **Behoben**
 
-- Veralteten Hinweis auf einen Postleitzahl-Versand an MeteoSchweiz in den Einstellungen korrigiert
-  (der Abruf erfolgt ohne Ortsangabe über MeteoAlarm).
-- Grenzfälle bei unvollständigen Antworten einzelner Anbieter (fehlende Winddaten bei OpenWeatherMap,
-  leere Zeitreihen bei MET Norway, leere Pollenlisten, ungültige Ortskoordinaten) und Zeilenumbrüche im
-  Quellen-Tooltip auf der Karte behoben.
+- WeatherAPI.com: Vor 10 Uhr morgens zeigte die Karte die Stundenwerte der vergangenen Nacht.
+- Open-Meteo: Fehlte die Regenwahrscheinlichkeit des Tages, blieb die Karte leer bzw. zeigte 0 %;
+  jetzt steht „–“.
+- Wird der gerade gezeigte Ort aus der Liste entfernt oder der Standort ausgeschaltet, springt die
+  Karte zum nächsten Ort, statt den alten Ort mit „‹ – ›“ stehen zu lassen.
+- Die Warnung vor schlecht lesbaren Farben erschien auch bei der hellen Karte, wo sie nicht passt.
+- Texte von Wetterdiensten und der Ortung werden nie mehr als HTML gedeutet.
+- Nach einem Netzfehler fragt der nächste Versuch nur das Wetter ab, Warnungen und Zusatzdaten erst
+  danach; ein Ortswechsel durch die Standortbestimmung fragt nicht mehr doppelt ab.
 
 ---
 
@@ -95,23 +100,24 @@ Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
 7. [Wetterwarnungen](#k7)
 8. [Mehrere Orte und Standort](#k8)
 9. [Tux-Wetter in der Leiste](#k9)
+10. [Vorlesen und Bildschirmleser](#k10)
 
 **Teil 3 · Einstellen**
 
-10. [Die Einstellungen](#k10)
-11. [Den Wetteranbieter wählen](#k11)
+11. [Die Einstellungen](#k11)
+12. [Den Wetteranbieter wählen](#k12)
 
 **Teil 4 · Hintergrund**
 
-12. [Woher die Daten kommen](#k12)
-13. [Datenschutz](#k13)
-14. [{"Sicherung und Wiederherstellung" if mit_sicherung else "Sichern, aktualisieren, entfernen"}](#k14)
+13. [Woher die Daten kommen](#k13)
+14. [Datenschutz](#k14)
+15. [{"Sicherung und Wiederherstellung" if mit_sicherung else "Sichern, aktualisieren, entfernen"}](#k15)
 
 **Teil 5 · Hilfe**
 
-15. [Meldungen auf der Karte](#k15)
-16. [Häufige Fragen](#k16)
-17. [Begriffe](#k17)
+16. [Meldungen auf der Karte](#k16)
+17. [Häufige Fragen](#k17)
+18. [Begriffe](#k18)
 
 ---
 
@@ -157,7 +163,8 @@ Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
 | KDE Plasma | Version 6 |
 | Qt | Version 6.8 (kommt mit Plasma) |
 | Internet | ja, die Wetterdaten kommen live |
-| Konto | nicht nötig (für zwei der fünf Anbieter ein kostenloser Schlüssel, [Kapitel 11](#k11)) |
+| Konto | nicht nötig (für zwei der fünf Anbieter ein kostenloser Schlüssel, [Kapitel 12](#k12)) |
+| Vorlesen (freiwillig) | Qt-Sprachausgabe und speech-dispatcher, auf den meisten Systemen schon da ([Kapitel 10](#k10)) |
 
 **Passt zum Beispiel auf:** Fedora 41 und neuer (auch Bazzite und Aurora), Arch Linux mit
 EndeavourOS, CachyOS und Manjaro, openSUSE Tumbleweed, KDE neon, Kubuntu 25.04 und neuer, Debian 13.
@@ -184,7 +191,7 @@ qtpaths6 --qt-version
 
 Das Skript `wiederherstellen.sh` aus dem Ordner **Sicherung** installiert das Widget, lädt Plasma neu
 und legt die Widgets mit deinen Einstellungen in die Leiste und auf den Desktop
-([Kapitel 14](#k14)):
+([Kapitel 15](#k15)):
 
 ```bash
 bash /pfad/zum/Ordner/Sicherung/wiederherstellen.sh
@@ -207,6 +214,9 @@ Plasma-Einstellungen; Widgets, Position und Einstellungen bleiben.
 > **Bietet Dolphin nur „Öffnen“ an?** Dann Rechtsklick auf `Tux-Wetter-installieren.sh` → **Eigenschaften** →
 > **Berechtigungen** → **Ausführbar** anhaken. Oder im Terminal im Ordner: `bash Tux-Wetter-installieren.sh`
 
+**Natürliche Stimme (freiwillig):** Wer sich das Wetter vorlesen lässt, klickt danach doppelt auf
+`Tux-Wetter-Stimme-installieren.sh`. Es richtet die Stimme Thorsten ein ([Kapitel 10](#k10)).
+
 ### Weg A: mit der Maus
 
 1. Rechtsklick auf den Desktop → **Miniprogramme hinzufügen oder verwalten …**
@@ -216,7 +226,7 @@ Plasma-Einstellungen; Widgets, Position und Einstellungen bleiben.
 
 > **Achtung:** Dieser Weg geht nur bei der **ersten** Installation. Ist Tux-Wetter schon installiert,
 > meldet Plasma „… existiert schon“. Eine neue Version spielt man mit einem Befehl im Terminal ein
-> ([Kapitel 14](#k14)). Das Widget dafür **nicht** vom Desktop löschen.
+> ([Kapitel 15](#k15)). Das Widget dafür **nicht** vom Desktop löschen.
 
 ### Weg B: im Terminal
 
@@ -263,8 +273,8 @@ Fertig. Die Daten kommen von **Open-Meteo**, dafür braucht es kein Konto.
 
 **Gleich ausprobieren:**
 - Weitere Orte speichern und umschalten: [Kapitel 8](#k8)
-- Farben und Glas-Effekt anpassen: [Kapitel 10](#k10)
-- Englisch einstellen: [Kapitel 10](#k10), Abschnitt Anzeige
+- Farben und Glas-Effekt anpassen: [Kapitel 11](#k11)
+- Englisch einstellen: [Kapitel 11](#k11), Abschnitt Anzeige
 
 ---
 
@@ -341,7 +351,7 @@ Gilt eine Warnung, erscheint unter der Temperatur ein farbiges Band, z. B.
 | Regen: ab 14:15 | Regen der nächsten 2 Stunden; die Mengen je Viertelstunde im Tooltip |
 
 Der Regen kann lauten: „ab 14:15“, „bis 13:30“, „noch über 2 Std.“ oder „keiner bis 16:00“.
-Die Stufen von UV, Luft und Pollen erklärt [Kapitel 12](#k12).
+Die Stufen von UV, Luft und Pollen erklärt [Kapitel 13](#k13).
 
 ### Vorschau
 
@@ -353,14 +363,14 @@ Die Stufen von UV, Luft und Pollen erklärt [Kapitel 12](#k12).
 
 ### Hinweis „Stand …“
 
-Erscheint unten links nur, wenn die Daten nicht mehr aktuell sind ([Kapitel 15](#k15)).
+Erscheint unten links nur, wenn die Daten nicht mehr aktuell sind ([Kapitel 16](#k16)).
 
 ### Quellenangabe
 
 Unten rechts steht klein, woher die Daten kommen, z. B. „Daten: Open-Meteo.com“ oder „Datenbasis:
 Deutscher Wetterdienst · Open-Meteo.com“. Die Wetterdienste verlangen diese Angabe. Ein Klick auf einen
 Namen öffnet die Seite des Dienstes; beim Darüberfahren erscheinen alle Quellen mit ihren Lizenzen
-([Kapitel 12](#k12)).
+([Kapitel 13](#k13)).
 
 ### Animationen
 
@@ -386,6 +396,7 @@ Die Karte behält ihre Form und sitzt mittig in der Fläche. Kleinste Grösse: 2
 
 | Wo | Was passiert |
 |---|---|
+| Lautsprecher oben rechts | Wetter vorlesen; nochmals klicken beendet ([Kapitel 10](#k10)) |
 | **°C** oder **°F** | Einheit umschalten |
 | Ortsname | Daten sofort neu laden |
 | **‹** oder **›** | vorheriger bzw. nächster Ort ([Kapitel 8](#k8)) |
@@ -404,7 +415,7 @@ Die Karte behält ihre Form und sitzt mittig in der Fläche. Kleinste Grösse: 2
 | Werte der Infozeile | Einzelheiten zu Sonne, Mond, UV, Luft, Pollen, Regen |
 | Regen und Schnee der Vorschau | Wahrscheinlichkeit, Menge, Neuschnee |
 | Warnband | alle Warnungen ausführlich |
-| Höchst-/Tiefstwert | bei OpenWeatherMap: ab wann sie gelten ([Kapitel 11](#k11)) |
+| Höchst-/Tiefstwert | bei OpenWeatherMap: ab wann sie gelten ([Kapitel 12](#k12)) |
 | „Stand …“ | warum die Daten nicht aktuell sind |
 
 ### Rechtsklick
@@ -412,6 +423,7 @@ Die Karte behält ihre Form und sitzt mittig in der Fläche. Kleinste Grösse: 2
 | Eintrag | Wirkung |
 |---|---|
 | **Jetzt aktualisieren** | Daten sofort neu laden |
+| **Wetter vorlesen** / **Vorlesen beenden** | Wetter vorlesen ([Kapitel 10](#k10)) |
 | **Nächster Ort** / **Vorheriger Ort** | Ort wechseln (nur mit Ortsliste) |
 | **Tux-Wetter einrichten …** | Einstellungen öffnen |
 
@@ -423,6 +435,10 @@ Die Karte behält ihre Form und sitzt mittig in der Fläche. Kleinste Grösse: 2
     t(kapitel(7, "Wetterwarnungen") + """
 > **Kurz gesagt:** Ein farbiges Band warnt vor Wetter in den nächsten 24 Stunden. Die Farbe zeigt die
 > Stufe, ein Klick öffnet die amtliche Warnseite.
+
+> **Wichtig:** Die Warnungen im Widget ersetzen keine amtliche Unwetterwarnung. Sie können verspätet
+> ankommen oder fehlen, etwa ohne Internetverbindung. Massgebend sind die Warnungen der Wetterdienste
+> und die Anweisungen der Behörden.
 
 ### Die Stufen
 
@@ -481,7 +497,7 @@ Desktop-Benachrichtigung, z. B. „Unwetterwarnung (rot): Glatteis“ mit Ort, Z
 
 ### Gut zu wissen
 
-- Jede Warnart und jedes Land lässt sich in den Einstellungen einzeln abschalten ([Kapitel 10](#k10)).
+- Jede Warnart und jedes Land lässt sich in den Einstellungen einzeln abschalten ([Kapitel 11](#k11)).
 - Das Land eines Orts prüft das Widget einmal; danach fragt es nur dessen Wetterdienst.
 - Alle amtlichen Warnungen kommen aus offenen Daten: GeoSphere Austria und DWD über ihre offiziellen
   Schnittstellen, MeteoSchweiz über **MeteoAlarm**, das Warnportal der europäischen Wetterdienste
@@ -510,7 +526,8 @@ In den Einstellungen, Abschnitt **Ort**:
 
 - **+** neben einem Suchtreffer nimmt den Ort in die Liste auf.
 - **Angezeigten Ort hinzufügen** nimmt den gerade gezeigten Ort auf.
-- In der **Ortsliste** ist der gezeigte Ort fett. Mit den Pfeilen sortieren, mit **–** entfernen.
+- In der **Ortsliste** ist der gezeigte Ort fett. Mit den Pfeilen sortieren, mit **✕** entfernen
+  (danach **OK** oder **Anwenden**). Wird der gezeigte Ort entfernt, zeigt die Karte den nächsten.
 
 ### Umschalten
 
@@ -529,10 +546,12 @@ In den Einstellungen, Abschnitt **Ort**:
 ### Standort automatisch
 
 Mit **Standort: Automatisch bestimmen** ermittelt das Widget den ungefähren Ort über die IP-Adresse,
-höchstens alle 10 Minuten. Der Standort steht dann als erster Eintrag vor der Ortsliste.
+höchstens alle 10 Minuten. Der Standort steht dann als **Mein Standort** zuoberst in der Ortsliste,
+auf der Karte als „1/…“. Das **✕** in dieser Zeile schaltet ihn wieder aus.
 
 > **Hinweis:** Die Ortung über die IP-Adresse ist ungenau. Sie liefert meist den Ort des
-> Internetanbieters in der Nähe. Für genaue Werte den Ort lieber suchen.
+> Internetanbieters in der Nähe – mit einem VPN sogar ein anderes Land. Für genaue Werte den Ort lieber
+> suchen.
 
 > **Tipp:** Statt einer Ortsliste kann man Tux-Wetter auch mehrmals auf den Desktop legen – jedes
 > Widget mit eigenem Ort.
@@ -557,9 +576,91 @@ höchstens alle 10 Minuten. Der Standort steht dann als erster Eintrag vor der O
 
 Bei einer Warnung steht ein kleines Warndreieck in der Warnfarbe am Symbol (unten rechts). Gibt es eine
 neue Version, zeigt ein grüner Kreis mit Pfeil nach oben unten links am Symbol darauf hin; ein Klick
-öffnet die Karte mit dem Hinweis ([Kapitel 14](#k14)).
+öffnet die Karte mit dem Hinweis ([Kapitel 15](#k15)).
 
 > **Hinweis:** Der Glas-Effekt wirkt in der Leiste nicht.
+
+---
+
+""")
+
+    # ───────────────────────────── Kapitel 10 ─────────────────────────────
+    t(kapitel(10, "Vorlesen und Bildschirmleser") + """
+> **Kurz gesagt:** Ein Klick auf den **Lautsprecher** oben rechts auf der Karte liest das Wetter vor.
+> Für eine natürliche Stimme einmal `Tux-Wetter-Stimme-installieren.sh` ausführen.
+
+### Vorlesen starten
+
+| Wie | Was passiert |
+|---|---|
+| **Lautsprecher** oben rechts auf der Karte | liest vor; während des Vorlesens steht dort ein Stopp-Zeichen, ein Klick beendet |
+| Rechtsklick → **Wetter vorlesen** | wie der Lautsprecher, auch in der Leiste |
+| **Tastenkürzel** | in den Einstellungen links unter **Tastenkürzel** festlegen, z. B. Meta+W; ein zweiter Druck beendet |
+
+Vorgelesen werden: Ort, Wetterlage und Temperatur (mit gefühlter Temperatur), Höchst- und Tiefstwert,
+Regenwahrscheinlichkeit, Wind mit Richtung, Luftfeuchtigkeit, Regen der nächsten 2 Stunden, alle
+Warnungen (auch der anderen Orte) und auf Wunsch die nächsten drei Tage. Zum Beispiel:
+
+> „Hallo, ich bin Thorsten. Dein Wetter für heute: Luzern, bedeckt, 7 Grad, gefühlt 4 Grad. Heute
+> höchstens 9, tiefstens 3 Grad. Regenwahrscheinlichkeit heute 40 Prozent. Wind 12 Kilometer pro
+> Stunde aus West …“
+
+Zeichen wie °, %, km/h oder 14:00–20:00 schreibt das Widget dafür aus („14 Uhr bis 20 Uhr“).
+
+### Voraussetzung
+
+Das Vorlesen braucht die **Qt-Sprachausgabe** und **speech-dispatcher**. Auf den meisten Systemen mit
+Plasma 6 sind sie schon installiert. Fehlen sie, zeigt die Karte keinen Lautsprecher; alles andere
+funktioniert wie gewohnt.
+
+| System | Nachinstallieren |
+|---|---|
+| Fedora | `sudo dnf install qt6-qtspeech qt6-qtspeech-speechd speech-dispatcher` |
+| Bazzite, Aurora (Fedora Atomic) | `rpm-ostree install qt6-qtspeech qt6-qtspeech-speechd speech-dispatcher`, danach neu starten |
+| Debian, Kubuntu | `sudo apt install qml6-module-qttexttospeech qt6-speech-speechd-plugin speech-dispatcher` |
+| Arch Linux | `sudo pacman -S qt6-speech speech-dispatcher` |
+
+Danach Plasma neu laden (oder ab- und wieder anmelden).
+
+### Natürliche Stimme Thorsten
+
+Ohne weiteres liest die Standardstimme des Systems vor – meist espeak-ng, die eher nach Roboter klingt.
+Deutlich natürlicher ist die freie Stimme **Thorsten**:
+
+1. Im Ordner **Veröffentlichung** doppelt auf `Tux-Wetter-Stimme-installieren.sh` klicken → **Ausführen**.
+2. Die Frage mit **Ja** beantworten. Das Programm lädt etwa 140 MB herunter: die Sprachausgabe
+   **Piper** (von GitHub) und die Stimme **Thorsten** (von Hugging Face). Es prüft die Dateien und
+   richtet sie nur für den eigenen Benutzer ein – Administratorrechte sind nicht nötig.
+3. Zur Probe sagt Thorsten einen Satz. Danach lädt das Programm auf Wunsch Plasma neu.
+
+Tux-Wetter nimmt Thorsten danach von selbst. Thorsten spricht nur Deutsch; auf Englisch liest weiter die
+Standardstimme. Auch andere Programme, die speech-dispatcher nutzen (z. B. Orca), sprechen Deutsch
+dann mit Thorsten.
+
+**Entfernen:** im Terminal im selben Ordner `bash Tux-Wetter-Stimme-installieren.sh --entfernen`.
+
+> **Lizenzen:** Piper steht unter der MIT-Lizenz, die Stimme Thorsten (von Thorsten Müller) ist
+> gemeinfrei (CC0). Beides läuft ganz auf dem eigenen Rechner; beim Vorlesen geht kein Text ins Internet.
+
+### Einstellungen
+
+Im Abschnitt **Vorlesen** der Einstellungen ([Kapitel 11](#k11)):
+
+| Feld | Was es bewirkt |
+|---|---|
+| **Mit dem Tastenkürzel des Widgets vorlesen** | das Tastenkürzel liest vor (Standard: an) |
+| **Mit „Hallo, ich bin …“ beginnen** | Begrüssung mit dem Namen der Stimme |
+| **Die nächsten drei Tage mit vorlesen** | auch die Vorschau vorlesen |
+| **Neue Warnungen … ansagen** | neue Warnungen zusammen mit der Benachrichtigung vorlesen (Standard: aus) |
+| **Stimme** und **Probe hören** | Stimme wählen und gleich anhören |
+| **Tempo**, **Lautstärke** | langsamer oder schneller, leiser oder lauter |
+
+### Bildschirmleser
+
+Für Bildschirmleser wie **Orca** hat die Karte Beschreibungen: Temperatur, Wind, Regen, jede Stunde
+(„14 Uhr: Bedeckt, 7 Grad“) und jeder Tag der Vorschau werden als ganzer Satz gelesen. Lautsprecher,
+Tage der Vorschau, Warnband, ‹ › und °C/°F lassen sich auch über den Bildschirmleser auslösen.
+Orca einschalten: **Systemeinstellungen** → **Barrierefreiheit** → **Bildschirmleser**.
 
 ---
 
@@ -567,10 +668,10 @@ neue Version, zeigt ein grüner Kreis mit Pfeil nach oben unten links am Symbol 
 
 """)
 
-    # ───────────────────────────── Kapitel 10 ─────────────────────────────
-    t(kapitel(10, "Die Einstellungen") + """
+    # ───────────────────────────── Kapitel 12 ─────────────────────────────
+    t(kapitel(11, "Die Einstellungen") + """
 > **Kurz gesagt:** Rechtsklick auf das Widget → **Tux-Wetter einrichten …** öffnet die Einstellungen.
-> Die Seite hat fünf Abschnitte; Änderungen mit **OK** oder **Anwenden** übernehmen.
+> Die Seite ist in Abschnitte gegliedert; Änderungen mit **OK** oder **Anwenden** übernehmen.
 
 ### Ort
 
@@ -580,14 +681,14 @@ neue Version, zeigt ein grüner Kreis mit Pfeil nach oben unten links am Symbol 
 | **+** neben einem Treffer | Ort in die Ortsliste aufnehmen |
 | **Angezeigter Name** | nur die Beschriftung auf der Karte, z. B. „Zuhause“ |
 | **Koordinaten** | Lage des Orts, nur zur Anzeige |
-| **Ortsliste** | gespeicherte Orte ([Kapitel 8](#k8)) |
+| **Ortsliste** | gespeicherte Orte, zuoberst **Mein Standort**, falls eingeschaltet ([Kapitel 8](#k8)) |
 | **Standort** | Ort automatisch über die IP-Adresse bestimmen |
 
 ### Wetterdaten
 
 | Feld | Was es bewirkt |
 |---|---|
-| **Wetteranbieter** | Open-Meteo, MET Norway, Deutscher Wetterdienst (MOSMIX), OpenWeatherMap oder WeatherAPI.com ([Kapitel 11](#k11)) |
+| **Wetteranbieter** | Open-Meteo, MET Norway, Deutscher Wetterdienst (MOSMIX), OpenWeatherMap oder WeatherAPI.com ([Kapitel 12](#k12)) |
 | **Wettermodell** | nur bei Open-Meteo: welches Vorhersagemodell |
 | **API-Schlüssel** | nur bei OpenWeatherMap und WeatherAPI.com |
 | **Aktualisieren alle** | 10 bis 180 Minuten |
@@ -612,6 +713,16 @@ neue Version, zeigt ein grüner Kreis mit Pfeil nach oben unten links am Symbol 
 | **Amtliche Warnungen** | jedes Land einzeln an/aus; Schweiz über MeteoAlarm |
 | **Benachrichtigung** | an/aus und ab welcher Stufe (Gelb, Orange, Rot, Violett) |
 | **auch für die anderen Orte der Ortsliste** | Benachrichtigung auch für die gespeicherten Orte |
+
+### Vorlesen
+
+| Feld | Was es bewirkt |
+|---|---|
+| **Vorlesen** | Tastenkürzel, Begrüssung, nächste Tage und Ansage neuer Warnungen je an/aus |
+| **Stimme** | Stimme wählen; **Probe hören** spielt sie vor |
+| **Tempo**, **Lautstärke** | Sprechtempo −50 bis +50 %, Lautstärke 10–100 % |
+
+Mehr dazu in [Kapitel 10](#k10).
 
 ### Aussehen
 
@@ -638,7 +749,7 @@ neue Version, zeigt ein grüner Kreis mit Pfeil nach oben unten links am Symbol 
 | **Automatisch gesichert** | die Sicherungen, die das Widget selbst angelegt hat, mit Datum und Ort; **Laden** holt die gewählte |
 
 Geladene Einstellungen gelten erst nach **OK** oder **Anwenden** – vorher lässt sich mit **Abbrechen**
-alles verwerfen ([Kapitel 14](#k14)).
+alles verwerfen ([Kapitel 15](#k15)).
 
 ### Neue Versionen
 
@@ -653,8 +764,8 @@ Nach einem neuen Ort, Modell oder Anbieter lädt das Widget sofort neue Daten; b
 
 """)
 
-    # ───────────────────────────── Kapitel 11 ─────────────────────────────
-    t(kapitel(11, "Den Wetteranbieter wählen") + """
+    # ───────────────────────────── Kapitel 13 ─────────────────────────────
+    t(kapitel(12, "Den Wetteranbieter wählen") + """
 > **Kurz gesagt:** Open-Meteo ist voreingestellt und für die meisten am besten. MET Norway und der
 > Deutsche Wetterdienst sind gute Alternativen ohne Anmeldung.
 
@@ -727,8 +838,8 @@ behält seinen eigenen Schlüssel, auch wenn man wechselt.
 
 """)
 
-    # ───────────────────────────── Kapitel 12 ─────────────────────────────
-    t(kapitel(12, "Woher die Daten kommen") + """
+    # ───────────────────────────── Kapitel 14 ─────────────────────────────
+    t(kapitel(13, "Woher die Daten kommen") + """
 > **Kurz gesagt:** Das Wetter kommt vom gewählten Anbieter, die Zusatzwerte immer von denselben
 > kostenlosen Diensten.
 
@@ -781,8 +892,8 @@ unter **Datenquellen und Lizenz** und im Tooltip der Quellenangabe auf der Karte
 
 """)
 
-    # ───────────────────────────── Kapitel 13 ─────────────────────────────
-    t(kapitel(13, "Datenschutz") + """
+    # ───────────────────────────── Kapitel 15 ─────────────────────────────
+    t(kapitel(14, "Datenschutz") + """
 > **Kurz gesagt:** Hinaus gehen nur die Koordinaten der Orte, und nur an die
 > Wetterdienste, die die Daten liefern. Dazu fragt das Widget einmal am Tag bei GitHub nach einer
 > neuen Version, ohne Ort. Alles Zusätzliche lässt sich abschalten.
@@ -798,11 +909,15 @@ unter **Datenquellen und Lizenz** und im Tooltip der Quellenangabe auf der Karte
 | Bright Sky | Koordinaten | gemessene Temperatur in Deutschland; Vorhersage beim Anbieter DWD |
 | GeoJS | nur die eigene IP-Adresse | nur mit **Standort: Automatisch bestimmen** |
 | GitHub | keinen Ort, nur die übliche Anfrage (IP-Adresse), einmal am Tag | Hinweis auf neue Versionen; abschaltbar unter **Neue Versionen** |
+| GitHub, Hugging Face | keinen Ort, nur die übliche Anfrage, einmalig | nur beim Einrichten der Stimme Thorsten mit `Tux-Wetter-Stimme-installieren.sh` |
 
-- Für die gemessene Temperatur in der Schweiz und in Österreich lädt das Widget Stationsdaten
-  herunter – dabei geht **kein** Ort hinaus.
+- Für die gemessene Temperatur in der Schweiz und in Österreich gehen **keine genauen Koordinaten**
+  hinaus: Das Widget lädt zunächst die Stationsliste ohne Ortsangabe und fragt danach nur das
+  Kürzel der nächsten Station (MeteoSchweiz) bzw. die Kennungen der bis zu drei nächsten Stationen
+  (GeoSphere Austria) ab; daraus lässt sich grob die Region ableiten.
 - Die Warnungen der anderen Orte der Ortsliste werden wie beim angezeigten Ort abgefragt.
-- Die **API-Schlüssel** speichert Plasma unverschlüsselt in der Einstellungsdatei ([Kapitel 14](#k14)),
+- **Vorlesen** geschieht ganz auf dem eigenen Rechner; der Text geht nirgends hin.
+- Die **API-Schlüssel** speichert Plasma unverschlüsselt in der Einstellungsdatei ([Kapitel 15](#k15)),
   ebenso die automatische Sicherung des Widgets. Diese Dateien nicht weitergeben – und eine
   Sicherungsdatei mit **API-Schlüssel mitsichern** auch nicht.
 
@@ -810,7 +925,7 @@ unter **Datenquellen und Lizenz** und im Tooltip der Quellenangabe auf der Karte
 
 """)
 
-    # ───────────────────────────── Kapitel 14 ─────────────────────────────
+    # ───────────────────────────── Kapitel 16 ─────────────────────────────
     speicherorte = """
 ### Wo was gespeichert wird
 
@@ -819,6 +934,7 @@ unter **Datenquellen und Lizenz** und im Tooltip der Quellenangabe auf der Karte
 | das Widget | `~/.local/share/plasma/plasmoids/ch.tuxwetter/` |
 | Einstellungen, API-Schlüssel, Ortsliste | `~/.config/plasma-org.kde.plasma.desktop-appletsrc` |
 | zuletzt geholte Daten, gemeldete Warnungen, automatische Sicherung der Einstellungen | `~/.local/share/plasmashell/QML/OfflineStorage/` |
+| Stimme Thorsten (falls eingerichtet) | `~/.local/share/tux-wetter-stimme/` und `~/.config/speech-dispatcher/` |
 
 `~` steht für den eigenen Benutzerordner, z. B. `/home/anna`.
 """
@@ -856,7 +972,7 @@ selbst, bei jeder Änderung:
   dann auf dem neuen Rechner neu eintragen.
 
 > **Gut zu wissen:** Die automatische Sicherung liegt im Benutzerordner
-> ([Wo was gespeichert wird](#k14)). Bei einer Neuinstallation des ganzen Systems ist sie weg – dafür
+> ([Wo was gespeichert wird](#k15)). Bei einer Neuinstallation des ganzen Systems ist sie weg – dafür
 > die Sicherung in eine Datei nehmen und die Datei aufbewahren.
 
 ### Entfernen
@@ -872,7 +988,7 @@ kpackagetool6 -t Plasma/Applet -r ch.tuxwetter
     if mit_sicherung:
         skript = (SICHERUNG / "wiederherstellen.sh").read_text()
         auszug = skript[skript.index("# Für beide Widgets gleich"):skript.index("\nQDBUS=")].rstrip()
-        t(kapitel(14, "Sicherung und Wiederherstellung") + f"""
+        t(kapitel(15, "Sicherung und Wiederherstellung") + f"""
 > **Kurz gesagt:** Der Ordner **Sicherung** holt das Widget mit deinen Einstellungen nach einer
 > Neuinstallation mit einem einzigen Befehl zurück.
 
@@ -922,7 +1038,7 @@ Widgets: eines in der unteren Leiste (Werte mit `L_`) und eines auf dem Desktop 
 
 """)
     else:
-        t(kapitel(14, "Sichern, aktualisieren, entfernen") + f"""
+        t(kapitel(15, "Sichern, aktualisieren, entfernen") + f"""
 > **Kurz gesagt:** Neue Versionen mit `kpackagetool6 -u` einspielen, nicht über das Menü. Die
 > Einstellungen sichert das Widget selbst; für einen neuen Rechner in eine Datei sichern.
 
@@ -974,8 +1090,8 @@ Rechnern mit gleicher Bildschirmanordnung.
 
 """)
 
-    # ───────────────────────────── Kapitel 15 ─────────────────────────────
-    t(kapitel(15, "Meldungen auf der Karte") + """
+    # ───────────────────────────── Kapitel 17 ─────────────────────────────
+    t(kapitel(16, "Meldungen auf der Karte") + """
 > **Kurz gesagt:** Die meisten Meldungen lösen sich von selbst. Bei Schlüssel-Meldungen den
 > API-Schlüssel prüfen.
 
@@ -983,13 +1099,13 @@ Rechnern mit gleicher Bildschirmanordnung.
 |---|---|---|
 | Lade Wetterdaten … | Daten werden geholt | kurz warten |
 | Keine Wetterdaten (keine Verbindung) | kein Internet, oder es ist nach dem Anmelden noch nicht bereit | nichts – das Widget versucht es selbst erneut |
-| Bitte … einen API-Schlüssel … eintragen | der Anbieter braucht einen Schlüssel | Schlüssel eintragen ([Kapitel 11](#k11)) |
+| Bitte … einen API-Schlüssel … eintragen | der Anbieter braucht einen Schlüssel | Schlüssel eintragen ([Kapitel 12](#k12)) |
 | API-Schlüssel … ungültig oder noch nicht freigeschaltet | falsch kopiert, E-Mail nicht bestätigt oder Schlüssel zu neu | Schlüssel prüfen; bei OpenWeatherMap bis zu 2 Stunden warten |
 | … verweigert die Abfrage: … | z. B. Monatskontingent aufgebraucht oder Schlüssel gesperrt | Meldung lesen, eventuell Anbieter wechseln |
 | Keine Wetterdaten (Fehler …) | Störung beim Wetterdienst | nichts – wird wiederholt; hält es an, Anbieter wechseln |
 | Wetterdaten von … nicht lesbar | unerwartete Antwort des Dienstes | wie oben |
-| Keine Vorhersagestation des DWD in der Nähe (bis 50 km) | beim Anbieter DWD liegt keine Station nahe genug | einen anderen Wetteranbieter wählen ([Kapitel 11](#k11)) |
-| Das gewählte Wettermodell deckt diesen Ort nicht ab | z. B. MeteoSchweiz ICON-CH2 ausserhalb des Alpenraums | ein anderes Wettermodell wählen ([Kapitel 11](#k11)) |
+| Keine Vorhersagestation des DWD in der Nähe (bis 50 km) | beim Anbieter DWD liegt keine Station nahe genug | einen anderen Wetteranbieter wählen ([Kapitel 12](#k12)) |
+| Das gewählte Wettermodell deckt diesen Ort nicht ab | z. B. MeteoSchweiz ICON-CH2 ausserhalb des Alpenraums | ein anderes Wettermodell wählen ([Kapitel 12](#k12)) |
 
 ### „Stand …“ unten auf der Karte
 
@@ -1001,15 +1117,15 @@ Ursache steht im Tooltip. Bei Daten von einem früheren Tag steht das Datum dabe
 
 """)
 
-    # ───────────────────────────── Kapitel 16 ─────────────────────────────
-    t(kapitel(16, "Häufige Fragen") + """
+    # ───────────────────────────── Kapitel 18 ─────────────────────────────
+    t(kapitel(17, "Häufige Fragen") + """
 **Das Widget erscheint nach der Installation nicht in der Liste.**
 Plasma neu laden: `systemctl --user restart plasma-plasmashell`
 
 **Beim Installieren einer neuen Version meldet Plasma „… existiert schon“.**
 Über das Menü lässt sich eine neue Version nicht einspielen. Stattdessen im Terminal
 `kpackagetool6 -t Plasma/Applet -u """ + DATEI + """` und danach `systemctl --user restart plasma-plasmashell`
-([Kapitel 14](#k14)). Das Widget nicht vom Desktop löschen.
+([Kapitel 15](#k15)). Das Widget nicht vom Desktop löschen.
 
 **Nach dem Löschen und neu Hinzufügen sind meine Einstellungen weg.**
 Ein neu hinzugefügtes Widget bietet an, die früheren Einstellungen zu übernehmen. Wurde das abgelehnt:
@@ -1045,7 +1161,7 @@ Nein, das braucht es nicht: Die Vorhersagedaten des DWD sind frei. Zugänge wie 
 WarnWetter-App, pc_met oder FeWIS gelten nur für diese Angebote und lassen sich im Widget nicht nutzen.
 
 **Die Vorschau zeigt weniger als fünf Tage.**
-Manche Anbieter und Modelle reichen nicht so weit ([Kapitel 11](#k11)).
+Manche Anbieter und Modelle reichen nicht so weit ([Kapitel 12](#k12)).
 
 **Die Infozeile zeigt keine Pollen.**
 Pollendaten gibt es nur für Europa; ausserhalb der Blütezeit steht „keine“.
@@ -1058,8 +1174,8 @@ Er wirkt nur direkt auf dem Desktop und am besten mit einem Foto als Hintergrund
 
 """)
 
-    # ───────────────────────────── Kapitel 17 ─────────────────────────────
-    t(kapitel(17, "Begriffe") + """
+    # ───────────────────────────── Kapitel 19 ─────────────────────────────
+    t(kapitel(18, "Begriffe") + """
 | Begriff | Bedeutung |
 |---|---|
 | Widget / Miniprogramm | ein kleines Programm auf dem Desktop oder in einer Leiste |
@@ -1111,11 +1227,20 @@ Wetter-Widget für den KDE-Plasma-Desktop. Voraussetzung: **KDE Plasma 6**.
 
 Fertig.
 
+## 3. Vorlesen (freiwillig)
+
+Der **Lautsprecher** oben rechts auf der Karte liest das Wetter vor. Für eine natürliche Stimme im
+Ordner **Veröffentlichung** doppelt auf `Tux-Wetter-Stimme-installieren.sh` klicken → **Ausführen**
+und die Frage mit **Ja** beantworten.
+
 **Neue Version:** wieder doppelt auf `Tux-Wetter-installieren.sh` aus dem neuen Ordner klicken. Die
 Einstellungen bleiben.
 
-Alles Weitere – Installation im Terminal, Warnungen, mehrere Orte, Farben, Anbieter – steht in
+Alles Weitere – Installation im Terminal, Warnungen, mehrere Orte, Vorlesen, Farben, Anbieter – steht in
 **Anleitung 2 – Ausführlich**.
+
+> Tux-Wetter ist freie Software (GPL-3.0-or-later) ohne jede Gewährleistung. Die Warnungen im Widget
+> ersetzen keine amtliche Unwetterwarnung.
 
 ---
 

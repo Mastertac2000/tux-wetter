@@ -1,12 +1,12 @@
-# Tux-Wetter V1.7 (KDE-Version)
+# Tux-Wetter V1.8 (KDE-Version)
 
-Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorschau und Wetterwarnungen – auf Deutsch oder Englisch.
+Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorschau, Wetterwarnungen und Sprachausgabe – auf Deutsch oder Englisch.
 
 **Datenanbieter:** Open-Meteo, MET Norway, Deutscher Wetterdienst, OpenWeatherMap oder WeatherAPI.com
 
 ## Programmvorschau
 
-![Programmvorschau](Programm/Tux-Wetter_v1.7_Screenshot.png)
+![Programmvorschau](Programm/Tux-Wetter_v1.8_Screenshot.png)
 
 ## Funktionen
 
@@ -39,16 +39,22 @@ Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorsc
 - Acht Farbvarianten plus eigene Farben mit Vorschau
 - Kleine Anzeige in der Leiste mit Symbol und Temperatur – ein Klick öffnet die ganze Karte
 
+**Vorlesen & Barrierefreiheit**
+- Wetter vorlesen per Lautsprecher-Knopf auf der Karte, Rechtsklick-Menü oder Tastenkürzel; auf Wunsch auch die nächsten drei Tage und neue Wetterwarnungen – oder komplett abschaltbar (blendet auch das Lautsprecher-Symbol aus)
+- Frei wählbare Stimme, Tempo und Lautstärke; natürliche offline laufende Piper-Stimmen (*Thorsten* & *Kerstin* für Deutsch, *Cori* & *Joe* für Englisch) lassen sich direkt in den Widget-Einstellungen unter *Vorlesen → Natürliche Stimmen* per Klick installieren und entfernen (alternativ auch über `Tux-Wetter-Stimme-installieren.sh`)
+- Beschreibungen für Bildschirmleser (z. B. Orca) für Karte, Leiste, Warnungen, Tage und Ortswechsel
+
 **Zuverlässig im Hintergrund**
 - Sofort Werte nach dem Anmelden (aus dem Zwischenspeicher), automatische Wiederholungsversuche ohne Netz
 - Einstellungen werden gesichert und einem neu hinzugefügten Widget zum Übernehmen angeboten
-- Deutsch oder Englisch (automatisch nach Systemsprache oder fest); Hinweis auf neue Versionen mit Link zur Download-Seite
+- Deutsch oder Englisch (automatisch nach Systemsprache oder fest); manuelle Update-Suche über ein beim Start in der Wetterkarte eingeblendetes Fenster oder in den Einstellungen (keine automatische Hintergrund-Suche)
 
 ## Installation
 
 1. die `Veröffentlichung.zip` vom [neuesten Release](../../releases/latest) entpacken
 2. `Tux-Wetter-installieren.sh` ausführen – oder die `.plasmoid`-Datei über *Einstellungen → Arbeitsfläche & Bildschirme → Miniprogramme beziehen → Von Datei installieren* einsetzen
 3. In den Miniprogramm-Einstellungen Ort und Wetterdienst eintragen; für OpenWeatherMap/WeatherAPI den persönlichen Schlüssel dort ins Feld schreiben (nie in den Code)
+4. Optional für eine natürliche Vorlese-Stimme: `Tux-Wetter-Stimme-installieren.sh` ausführen
 
 Ausführliche Anleitung: [Anleitung-2-Ausfuehrlich.md](Programm/Anleitung-2-Ausfuehrlich.md)
 
@@ -58,8 +64,8 @@ Ausführliche Anleitung: [Anleitung-2-Ausfuehrlich.md](Programm/Anleitung-2-Ausf
 
 ## Datenquellen, Datenschutz & Hinweise
 
-- **Datenlizenzen:** Wetter-, Mess-, Mond- und Warndaten von Open-Meteo (nicht-kommerzielle API, CC BY 4.0), GeoNames (CC BY 4.0), MET Norway (CC BY 4.0), MeteoSchweiz (CC BY 4.0, Warnungen über EUMETNET – MeteoAlarm), GeoSphere Austria (CC BY 4.0), Deutscher Wetterdienst (CC BY 4.0, über Bright Sky), OpenWeather (CC BY-SA 4.0), WeatherAPI.com, © swisstopo und GeoJS. Luft- und Pollendaten enthalten veränderte Informationen des *Copernicus Atmosphere Monitoring Service* (weder die Europäische Kommission noch das ECMWF sind für deren Verwendung verantwortlich).
-- **Datenschutz & Update-Hinweis:** Hinaus gehen nur Ortskoordinaten an die jeweils gewählten Wetter- und Warndienste (automatische IP-Ortung über GeoJS ist standardmäßig aus). Zusätzlich prüft das Widget einmal täglich bei GitHub auf neue Versionen (ohne Ortsdaten, abschaltbar in den Einstellungen unter *Neue Versionen*). Einzelheiten stehen in [Anleitung-2-Ausfuehrlich.md](Programm/Anleitung-2-Ausfuehrlich.md#k13).
+- **Datenlizenzen & Grafiken:** Wetter-, Mess-, Mond- und Warndaten von Open-Meteo (nicht-kommerzielle API, CC BY 4.0), GeoNames (CC BY 4.0), MET Norway (CC BY 4.0), MeteoSchweiz (CC BY 4.0, Warnungen über EUMETNET – MeteoAlarm), GeoSphere Austria (CC BY 4.0), Deutscher Wetterdienst (CC BY 4.0, über Bright Sky), OpenWeather (CC BY-SA 4.0), WeatherAPI.com, © swisstopo und GeoJS. Luft- und Pollendaten enthalten veränderte Informationen des *Copernicus Atmosphere Monitoring Service* (weder die Europäische Kommission noch das ECMWF sind für deren Verwendung verantwortlich). Sämtliche Wettersymbole und SVG-Grafiken im Widget sind eigene Werke unter **GPL-3.0-or-later**. Optionale Sprachausgabe (erst auf Klick nachgeladen): Piper (MIT, enthält espeak-ng GPL-3.0-or-later und ONNX Runtime MIT) sowie gemeinfreie Stimmen (*Thorsten*, *Kerstin*, *Joe*: CC0; *Cori*: Public Domain / LibriVox).
+- **Datenschutz & Update-Hinweis:** Hinaus gehen nur Ortskoordinaten an die jeweils gewählten Wetter- und Warndienste (automatische IP-Ortung über GeoJS ist standardmäßig aus). Bei OpenWeatherMap und WeatherAPI.com wird der eigene API-Schlüssel vorgabegemäß als URL-Parameter über HTTPS übertragen. Die automatische Update-Suche ist abgeschaltet: beim Start blendet die Wetterkarte ein kleines Fenster ein und fragt, ob auf GitHub nach einer neueren Version gesucht werden soll (ohne Ortsdaten, erst nach Klick auf *Ja, suchen*; in den Einstellungen unter *Neue Versionen* abschaltbar und jederzeit manuell startbar). Nur wenn du in den Einstellungen unter *Vorlesen → Natürliche Stimmen* auf *Installieren* klickst (oder `Tux-Wetter-Stimme-installieren.sh` startest), werden Piper von GitHub und das gewählte Sprachmodell von Hugging Face (mit SHA-256-Prüfung) heruntergeladen; das Vorlesen selbst erfolgt vollständig offline. Einzelheiten stehen in [Anleitung-2-Ausfuehrlich.md](Programm/Anleitung-2-Ausfuehrlich.md#k14).
 - **Warnungen:** Angezeigte Wetterwarnungen ersetzen keine offizielle Unwetterwarnung.
 
 ## Über & Unterstützen

@@ -17,7 +17,8 @@ zweiten Vorschautags; REGEN=jetzt|spaeter|kein wählt die Regenvorhersage; DETAI
 aus; POLLEN=0 wie ausserhalb Europas (ohne Pollen); HELL=1 helle Karte; MOND=0..359 Mondphase in Grad;
 GEMESSEN=0 ohne Messstation (Modellwert); GELADEN=0 ohne Daten (mit FEHLER="Text" als Meldung);
 FAHRENHEIT=1; NAME="langer Ortsname"; TEMP=-23.4 (aktuelle Temperatur, z. B. für dreistellige °F-Werte); ANDERE=1..4 Warnung dieser Stufe an einem anderen Ort der Ortsliste;
-UPDATE=1 zeigt den Hinweis auf eine neue Version (v1.7);
+UPDATE=1 zeigt den Hinweis auf eine neue Version (v1.9);
+VORLESEN=0 ohne Sprachausgabe (kein Vorleseknopf), VORLESEN=2 während des Vorlesens (Stopp-Zeichen);
 ANGEBOT=1 zeigt das Angebot, die Einstellungen eines früheren Widgets zu übernehmen;
 ANBIETER=dwd|metno|openweathermap|weatherapi für die Quellenzeile unten rechts.
 Achtung: offscreen rendert Qt ohne Grafikkarte und lässt Shader-Effekte (Glas-Unschärfe) einfach weg.
@@ -33,8 +34,9 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 shutil.copytree(UI, tmp / "contents")
 for name in ("Karte.qml", "WetterSymbol.qml"):
     datei = tmp / "contents/ui" / name
-    q = re.sub(r"import org\.kde\.plasma[^\n]*\n", "", datei.read_text())
-    q = q.replace("Plasmoid.configuration", "vorschauKonfig").replace("Plasmoid.containment", "vorschauContainment").replace("Kirigami.Theme.defaultFont.family", "'Noto Sans'").replace("PC3.Button", "QQC2.Button")
+    q = re.sub(r"import org\.kde\.(?:plasma|kirigami)[^\n]*\n", "", datei.read_text())
+    q = q.replace("Plasmoid.configuration", "vorschauKonfig").replace("Plasmoid.containment", "vorschauContainment").replace("Kirigami.Theme.defaultFont.family", "'Noto Sans'").replace("PC3.Button", "QQC2.Button").replace("PC3.BusyIndicator", "QQC2.BusyIndicator")
+    q = re.sub(r"Kirigami\.Icon\s*\{[^}]*\}", "Item {}", q, flags=re.S)
     datei.write_text(q)
 
 breite = int(sys.argv[2]) if len(sys.argv) > 2 else 700
@@ -95,7 +97,7 @@ Rectangle {{
         property int backgroundOpacity: 94; property bool animations: true
         property string colorScheme: "{os.environ.get('FARBE', 'violett')}"; property string customColorStart: "{os.environ.get('FARBE1', '#2B2763')}"; property string customColorEnd: "{os.environ.get('FARBE2', '#5A3AD4')}"
         property bool glassEffect: {glas}; property int glassTint: 45; property int glassDarken: 18
-        property bool showDetails: {details}; property bool feelsLike: true; property bool rainNowcast: true
+        property bool showDetails: {details}; property bool feelsLike: true; property bool rainNowcast: true; property bool airQuality: true
         property bool lightCard: {"true" if os.environ.get("HELL") == "1" else "false"}
     }}
     QtObject {{
@@ -129,13 +131,20 @@ Rectangle {{
         property string anbieter: "{os.environ.get('ANBIETER', 'openmeteo')}"
         function angebotAnnehmen() {{}}
         function angebotAblehnen() {{}}
-        property string eigeneVersion: "V1.7"
-        property var neueVersion: {'({version: "v1.8", url: "https://github.com/Mastertac2000/tux-wetter/releases/tag/v1.8", name: "Tux-Wetter V1.8", text: "**Neu:** Hinweis auf neue Versionen\\n\\n- Fehler behoben\\n- Englische Texte ergänzt"})' if os.environ.get("UPDATE") == "1" else "null"}
+        property string eigeneVersion: "V1.8 (KDE-Version)"
+        property var neueVersion: {'({version: "v1.9", url: "https://github.com/Mastertac2000/tux-wetter/releases/tag/v1.9", name: "Tux-Wetter V1.9", text: "**Neu:** Hinweis auf neue Versionen\\n\\n- Fehler behoben\\n- Englische Texte ergänzt"})' if os.environ.get("UPDATE") == "1" else "null"}
+        property bool updateDialogOffen: {"true" if os.environ.get("UPDATE") in ("1", "fragen") else "false"}
+        property string updateDialogZustand: '{"fragen" if os.environ.get("UPDATE") == "fragen" else "neu"}'
+        property var updateDialogVersion: neueVersion
+        property string updateDialogFehler: ""
         function updateSeiteOeffnen() {{}}
-        function updateSpaeter() {{}}
-        function updateUeberspringen() {{}}
+        function updateManuellPruefen() {{}}
+        function updateDialogSchliessen() {{}}
         function ortWechseln(s) {{}}
         function ortZeigen(o) {{}}
+        property bool kannVorlesen: {"false" if os.environ.get("VORLESEN") == "0" else "true"}
+        property bool liestVor: {"true" if os.environ.get("VORLESEN") == "2" else "false"}
+        function vorlesen() {{}}
         property var andereWarnungen: {('[{ort: {name: "Bern", lat: 46.9, lon: 7.4}, liste: [{typ: "gewitter", stufe: ' + os.environ.get("ANDERE") + ', titel: "Gewitter, Gefahrenstufe 3", kmh: 0, von: Date.now(), bis: Date.now() + 7200000, quelle: "MeteoSchweiz", amtlich: true}]}]') if os.environ.get("ANDERE") else "[]"}
         property int niederschlag: 20
         property int feuchte: 100

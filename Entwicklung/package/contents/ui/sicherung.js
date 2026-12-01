@@ -22,19 +22,37 @@ const STANDARD = {
     glassEffect: false, glassTint: 45, glassDarken: 18, backgroundOpacity: 94,
     language: "auto", showDetails: true, feelsLike: true, rainNowcast: true, airQuality: true,
     notifications: true, notifyLevel: 2, notifyAllPlaces: true,
-    places: "[]", autoLocation: false, measuredTemp: true, lightCard: false, checkUpdates: true
+    places: "[]", autoLocation: false, measuredTemp: true, lightCard: false, checkUpdates: false, askUpdateOnStart: true,
+    speechDisabled: false, speakOnShortcut: true, speakForecast: true, speakWarnings: false, speechRate: 0, speechVolume: 80, speechVoice: "", speakGreeting: true
 }
 const SCHLUESSEL = Object.keys(STANDARD)
 // API-Schlüssel: in der automatischen Sicherung immer, in einer Datei nur auf Wunsch
 const GEHEIM = ["owmApiKey", "weatherApiKey"]
 
-// Zulässige Zahlenbereiche für Einstellungen aus externen Sicherungsdateien
+// Zulässige Zahlenbereiche und erlaubte Werte für Einstellungen aus externen Sicherungsdateien
 const GRENZEN = {
     updateInterval: [10, 180],
     notifyLevel: [1, 4],
     glassTint: [0, 100],
     glassDarken: [0, 60],
-    backgroundOpacity: [20, 100]
+    backgroundOpacity: [20, 100],
+    speechRate: [-50, 50],
+    speechVolume: [10, 100]
+}
+const ERLAUBT = {
+    provider: ["openmeteo", "metno", "dwd", "openweathermap", "weatherapi"],
+    weatherModel: ["best_match", "meteoswiss_icon_ch2", "icon_seamless", "ecmwf_ifs025", "gfs_seamless", "meteofrance_seamless"],
+    colorScheme: ["violett", "blau", "petrol", "gruen", "bordeaux", "sonnenuntergang", "graphit", "nacht", "eigen"],
+    language: ["auto", "de", "en"]
+}
+function ohneHtml(s) {
+    return String(s).replace(/</g, "‹").replace(/>/g, "›").substring(0, 120)
+}
+function hexFarbe(s) {
+    const t = String(s).trim()
+    if (!/^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t))
+        return null
+    return (t.charAt(0) === "#" ? t : "#" + t).toUpperCase()
 }
 
 function gleich(a, b) {
@@ -87,10 +105,24 @@ function pruefen(quelle) {
             if (GRENZEN[k])
                 v = Math.max(GRENZEN[k][0], Math.min(GRENZEN[k][1], Math.round(v)))
         }
+        if (ERLAUBT[k] && ERLAUBT[k].indexOf(v) < 0)
+            continue
+        if (k === "customColorStart" || k === "customColorEnd") {
+            v = hexFarbe(v)
+            if (!v)
+                continue
+        }
+        if (k === "locationName")
+            v = ohneHtml(v)
         if (k === "places") {
             try {
-                if (!Array.isArray(JSON.parse(v)))
+                const o = JSON.parse(v)
+                if (!Array.isArray(o))
                     continue
+                v = JSON.stringify(o.filter(x => x && x.name !== undefined && typeof x.lat === "number" && isFinite(x.lat)
+                                                 && Math.abs(x.lat) <= 90 && typeof x.lon === "number" && isFinite(x.lon)
+                                                 && Math.abs(x.lon) <= 180)
+                                    .map(x => ({ name: ohneHtml(x.name), lat: x.lat, lon: x.lon })))
             } catch (x) {
                 continue
             }

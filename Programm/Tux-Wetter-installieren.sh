@@ -81,39 +81,52 @@ echo "$AUSGABE"
 DIENST=""
 [ -z "$TEST" ] && systemctl --user is-active --quiet plasma-plasmashell 2>/dev/null && DIENST=1
 plasma_stopp() {
-    [ -n "$TEST" ] && return
+    [ -n "$TEST" ] && return 0
     if [ -n "$DIENST" ]; then systemctl --user stop plasma-plasmashell; else kquitapp6 plasmashell 2>/dev/null; fi
     # warten, bis Plasma wirklich beendet ist (höchstens 20 Sekunden)
-    for _ in $(seq 1 40); do pgrep -u "$(id -u)" -x plasmashell >/dev/null || break; sleep 0.5; done
+    for _ in $(seq 1 40); do pgrep -u "$(id -u)" -x plasmashell >/dev/null || return 0; sleep 0.5; done
+    return 1
 }
 plasma_start() {
-    [ -n "$TEST" ] && return
-    if [ -n "$DIENST" ]; then systemctl --user start plasma-plasmashell
-    else (setsid kstart plasmashell >/dev/null 2>&1 &) ; fi
+    [ -n "$TEST" ] && return 0
+    if [ -n "$DIENST" ]; then
+        systemctl --user start plasma-plasmashell
+    elif command -v kstart >/dev/null; then
+        (setsid kstart plasmashell >/dev/null 2>&1 &)
+    else
+        (setsid plasmashell >/dev/null 2>&1 &)
+    fi
 }
 
 # ── Umstieg von einer älteren Kennung: Widgets in der Plasma-Konfiguration umschreiben ──
 if [ "$ALTE_WIDGETS" -gt 0 ]; then
     SICHERUNG="$APPLETSRC.vor-$KENNUNG-$(date +%Y%m%d-%H%M%S)"
     cp -p "$APPLETSRC" "$SICHERUNG" || fehler "Die Plasma-Einstellungen konnten nicht gesichert werden; es wurde nichts umgestellt."
-    plasma_stopp
+    plasma_stopp || fehler "Plasma liess sich nicht rechtzeitig beenden; die alten Widgets wurden sicherheitshalber nicht umgestellt."
     sed -i -E "s/^plugin=ch\.[a-z]+\.(tuxwetter|glaswetter)\$/plugin=$KENNUNG/" "$APPLETSRC"
     plasma_start
     echo "Umgestellt: $ALTE_WIDGETS Widget(s); Sicherung: $SICHERUNG"
 else
-    plasma_stopp
+    plasma_stopp || true
     plasma_start
 fi
 # Alte Fassung(en) entfernen
-for alt in $ALTE; do
+while IFS= read -r alt; do
+    [ -n "$alt" ] || continue
     kpackagetool6 -t Plasma/Applet -r "$alt" >/dev/null 2>&1 && echo "Alte Fassung $alt entfernt"
-done
+done <<< "$ALTE"
 
 # ── Widget auf den Desktop legen, falls noch keines da ist ──
 VORHANDEN=0
 [ -f "$APPLETSRC" ] && VORHANDEN="$(grep -cx "plugin=$KENNUNG" "$APPLETSRC" || true)"
 QDBUS="$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus || true)"
 HINWEIS="Den Ort wählen: Rechtsklick auf das Widget → „$NAME einrichten …“ → bei „Ort suchen“ den Ort eingeben."
+# Hinweis auf die natürliche Stimme, wenn das Stimmen-Programm daneben liegt und die Stimme noch fehlt
+if [ -f "$ORDNER/Tux-Wetter-Stimme-installieren.sh" ] && [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/tux-wetter-stimme" ]; then
+    HINWEIS="$HINWEIS
+
+Vorlesen: Der Lautsprecher oben rechts auf der Karte liest das Wetter vor. Für eine natürliche Stimme doppelt auf „Tux-Wetter-Stimme-installieren.sh“ klicken."
+fi
 if [ -n "$TEST" ]; then
     echo "Test: Widgets vorhanden: $VORHANDEN"
 elif [ "$VORHANDEN" -eq 0 ] && frage "$NAME ist installiert. Soll es gleich auf den Desktop gelegt werden?"; then
@@ -140,4 +153,4 @@ $HINWEIS"
     fi
     exit 0
 fi
-info "Fertig! $NAME ist jetzt V$VERSION (KDE-Version).$( [ "$ALTE_WIDGETS" -gt 0 ] && printf '\n\nDie Widgets wurden umgestellt; Einstellungen, Position und Grösse sind geblieben.' )"
+info "Fertig! $NAME ist jetzt V$VERSION (KDE-Version).$( [ "$ALTE_WIDGETS" -gt 0 ] && printf '\n\nDie Widgets wurden umgestellt; Einstellungen, Position und Grösse sind geblieben.' )$( [[ "$HINWEIS" == *Vorlesen* ]] && printf '\n\n%s' "${HINWEIS#*$'\n\n'}" )"

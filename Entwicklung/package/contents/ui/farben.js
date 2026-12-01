@@ -20,7 +20,7 @@ const SCHEMEN = [
 ]
 
 function hexZuRgb(hex) {
-    const h = String(hex).replace("#", "")
+    const h = String(hex).trim().replace(/^#/, "")
     const s = h.length === 3 ? h.split("").map(c => c + c).join("") : h.slice(-6)
     return [parseInt(s.substring(0, 2), 16), parseInt(s.substring(2, 4), 16), parseInt(s.substring(4, 6), 16)]
 }
@@ -43,15 +43,21 @@ function schema(id) {
 function gueltig(hex) {
     return /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(String(hex).trim())
 }
+function normalisieren(hex) {
+    const s = String(hex).trim()
+    return (s.charAt(0) === "#" ? s : "#" + s).toUpperCase()
+}
 function verlauf(id, eigenStart, eigenEnde) {
-    if (id === "eigen" && gueltig(eigenStart) && gueltig(eigenEnde))
-        return [eigenStart, mischen(eigenStart, eigenEnde, 0.5), eigenEnde]
+    if (id === "eigen" && gueltig(eigenStart) && gueltig(eigenEnde)) {
+        const a = normalisieren(eigenStart), b = normalisieren(eigenEnde)
+        return [a, mischen(a, b, 0.5), b]
+    }
     return schema(id === "eigen" ? "" : id).farben
 }
 
 // Farbe des Schimmers unten links
 function schimmer(id, eigenStart) {
-    return id === "eigen" && gueltig(eigenStart) ? mischen(eigenStart, "#FFFFFF", 0.35) : schema(id === "eigen" ? "" : id).schimmer
+    return id === "eigen" && gueltig(eigenStart) ? mischen(normalisieren(eigenStart), "#FFFFFF", 0.35) : schema(id === "eigen" ? "" : id).schimmer
 }
 
 // Relative Helligkeit nach WCAG (0 = schwarz, 1 = weiss)

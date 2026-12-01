@@ -8,8 +8,8 @@
 //    allen Stationen (rund 170 KB); danach holt es nur noch die Datei dieser Station (rund 14 KB).
 //  - Österreich: GeoSphere Austria, Stationsnetz TAWES (10-Minuten-Werte, offene Daten)
 //  - Deutschland: DWD-Stationen über Bright Sky (api.brightsky.dev)
-// Liegt ein Ort in mehreren Gebieten (z. B. am Bodensee), gilt die erste passende Station in der
-// Reihenfolge Schweiz, Österreich, Deutschland.
+// Liegt ein Ort in mehreren Gebieten (z. B. am Bodensee), werden alle betroffenen Messnetze gefragt
+// und es gilt die nächste passende Station (siehe main.qml).
 // Genommen wird die nächste Station bis 25 km, deren Höhe höchstens 300 m vom Ort abweicht, und nur
 // Werte, die höchstens 75 Minuten alt sind.
 // Ergebnis: { temp, station, km, zeit (ms), quelle } oder null
@@ -47,7 +47,8 @@ function km(b1, l1, b2, l2) {
 
 // „ACHENKIRCH CAMPINGPLATZ“ → „Achenkirch Campingplatz“, „MUENCHEN-STADT“ → „Muenchen-Stadt“
 function lesbar(name) {
-    return String(name || "").toLowerCase().replace(/(^|[\s\-(\/])(\S)/g, (x, a, b) => a + b.toUpperCase())
+    // Stationsname von aussen: < > nicht als HTML deuten lassen (siehe sprache.js ohneHtml)
+    return String(name || "").replace(/</g, "‹").replace(/>/g, "›").toLowerCase().replace(/(^|[\s\-(\/])(\S)/g, (x, a, b) => a + b.toUpperCase())
 }
 
 function hoeheOk(stationHoehe, hoehe) {
@@ -66,24 +67,26 @@ function ausMeteoSchweiz(d, breite, laenge, hoehe, jetztMs) {
         if (km > MAX_KM || !hoeheOk(parseFloat(p.altitude), hoehe) || !(jetztMs - zeit <= MAX_ALTER))
             continue
         if (!beste || km < beste.km)
-            beste = { temp: +p.value, station: p.station_name, km: km, zeit: zeit, quelle: "MeteoSchweiz", id: String(f.id || "") }
+            beste = { temp: +p.value, station: String(p.station_name || "").replace(/</g, "‹").replace(/>/g, "›"),
+                      km: km, zeit: zeit, quelle: "MeteoSchweiz", id: String(f.id || "") }
     }
     return beste
 }
 
 // Datei einer einzelnen Station (Kürzel wie "LUZ"): Messwerte der letzten Stunden, Zeiten in UTC
 function meteoSchweizStationAdresse(id) {
-    const k = String(id).toLowerCase()
+    const k = encodeURIComponent(String(id).toLowerCase())
     return "https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/" + k + "/ogd-smn_" + k + "_t_now.csv"
 }
 
 // Letzter Wert der Lufttemperatur (Spalte tre200s0) aus der Stationsdatei; station: wie von ausMeteoSchweiz.
 // Die jüngste Zeile ist oft noch leer, dann gilt die davor.
 function ausMeteoSchweizStation(text, station, jetztMs) {
-    const zeilen = String(text || "").split(/\r?\n/).filter(z => z.trim()).map(z => z.split(";"))
+    const zeilen = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(z => z.trim()).map(z => z.split(";"))
     if (zeilen.length < 2)
         return null
-    const spalte = zeilen[0].indexOf("tre200s0"), zeitSpalte = zeilen[0].indexOf("reference_timestamp")
+    const kopf = zeilen[0].map(s => s.trim())
+    const spalte = kopf.indexOf("tre200s0"), zeitSpalte = kopf.indexOf("reference_timestamp")
     if (spalte < 0 || zeitSpalte < 0)
         return null
     for (let i = zeilen.length - 1; i > 0; i--) {
@@ -104,7 +107,8 @@ function ausBrightSky(d, hoehe, jetztMs) {
     const w = d && d.weather
     if (!w || w.temperature === null || w.temperature === undefined)
         return null
-    const s = (d.sources || []).find(x => x.id === w.source_id) || (d.sources || [])[0] || {}
+    const quellen = Array.isArray(d.sources) ? d.sources.filter(x => x && typeof x === "object") : []
+    const s = quellen.find(x => x.id === w.source_id) || quellen[0] || {}
     const zeit = Date.parse(w.timestamp)
     if (!hoeheOk(s.height, hoehe) || !(jetztMs - zeit <= MAX_ALTER) || (s.distance || 0) > MAX_KM * 1000)
         return null

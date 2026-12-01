@@ -39,6 +39,10 @@ Item {
     readonly property bool wolke: Plasmoid.configuration.animations && !name.startsWith("clear-")
     readonly property real e: width / 64
 
+    function bildGroesse(b, h) {
+        return b > 0 && h > 0 ? Qt.size(Math.round(b * 2), Math.round(h * 2)) : Qt.size(1, 1)
+    }
+
     // Datei des Grundbilds (siehe unten); "" = keins
     function grundbild(c, t, an) {
         const n = W.symbol(c, t)
@@ -78,8 +82,8 @@ Item {
             height: width
             x: (symbol.sonne ? symbol.sonne[0] : 32) * symbol.e - width / 2
             y: (symbol.sonne ? symbol.sonne[1] : 32) * symbol.e - height / 2
-            source: Qt.resolvedUrl("../icons/rays-" + r + ".svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            source: parent.visible ? Qt.resolvedUrl("../icons/rays-" + r + ".svg") : ""
+            sourceSize: symbol.bildGroesse(width, height)
             smooth: true
             rotation: parent.visible ? (symbol.zeit * 12) % 360 : 0
             scale: parent.visible ? 1 + 0.1 * symbol.pendel(3.6) : 1
@@ -90,8 +94,8 @@ Item {
             height: width
             x: (symbol.sonne ? symbol.sonne[0] : 32) * symbol.e - width / 2
             y: (symbol.sonne ? symbol.sonne[1] : 32) * symbol.e - height / 2
-            source: Qt.resolvedUrl("../icons/sun-disc.svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            source: parent.visible ? Qt.resolvedUrl("../icons/sun-disc.svg") : ""
+            sourceSize: symbol.bildGroesse(width, height)
         }
     }
 
@@ -110,14 +114,14 @@ Item {
             height: width
             x: parent.mx - width / 2
             y: parent.my - height / 2
-            source: Qt.resolvedUrl("../icons/moon-glow.svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            source: parent.visible ? Qt.resolvedUrl("../icons/moon-glow.svg") : ""
+            sourceSize: symbol.bildGroesse(width, height)
             opacity: parent.visible ? 0.3 + 0.6 * symbol.pendel(5.2) : 0
         }
         Image {
             anchors.fill: parent
             source: symbol.mond ? Qt.resolvedUrl("../icons/" + symbol.mond[0] + ".svg") : ""
-            sourceSize: Qt.size(width * 2, height * 2)
+            sourceSize: symbol.bildGroesse(width, height)
             transform: Rotation {
                 origin.x: mondEbene.mx
                 origin.y: mondEbene.my
@@ -137,7 +141,7 @@ Item {
                 x: modelData[0] * symbol.e - width / 2
                 y: modelData[1] * symbol.e - height / 2
                 source: Qt.resolvedUrl("../icons/star.svg")
-                sourceSize: Qt.size(width * 2, height * 2)
+                sourceSize: symbol.bildGroesse(width, height)
                 opacity: 1 - 0.85 * symbol.pendel(modelData[3])
             }
         }
@@ -148,7 +152,7 @@ Item {
         anchors.fill: parent
         visible: symbol.wolke && symbol.name === "cloudy"
         source: visible ? Qt.resolvedUrl("../icons/cloudy-back.svg") : ""
-        sourceSize: Qt.size(width * 2, height * 2)
+        sourceSize: symbol.bildGroesse(width, height)
         transform: Translate {
             x: -Math.sin(symbol.wolkenPhase) * 1.2 * symbol.e
             y: Math.sin(symbol.wolkenPhase * 2) * 0.4 * symbol.e
@@ -162,7 +166,7 @@ Item {
         // Direkt aus code berechnet: über name/animiert/sonne gelesen, konnte beim Wechsel des Codes
         // kurz ein veralteter Zwischenwert eine nicht vorhandene Datei verlangen (z. B. fog-cloud.svg)
         source: symbol.grundbild(symbol.code, symbol.tag, Plasmoid.configuration.animations)
-        sourceSize: Qt.size(width * 2, height * 2)
+        sourceSize: symbol.bildGroesse(width, height)
         transform: Translate {
             x: symbol.wolke ? Math.sin(symbol.wolkenPhase) * 1.6 * symbol.e : 0
             y: symbol.wolke ? Math.sin(symbol.wolkenPhase * 2) * 0.6 * symbol.e : 0
@@ -176,14 +180,14 @@ Item {
             required property real modelData
             required property int index
             // Phase dieses Tropfens; Nachbarn sind gegeneinander versetzt
-            readonly property real phase: (symbol.takt + index / symbol.spalten.length + (index % 2) * 0.17) % 1
+            readonly property real phase: (symbol.takt + index / Math.max(1, symbol.spalten.length) + (index % 2) * 0.17) % 1
             readonly property real groesse: (symbol.schnee ? 5.6 : 11.2) * symbol.e
 
             z: -1
             width: groesse
             height: groesse
             source: Qt.resolvedUrl("../icons/" + (symbol.schnee ? "flake" : "drop") + ".svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            sourceSize: symbol.bildGroesse(width, height)
             x: (modelData + (symbol.schnee ? Math.sin(phase * Math.PI * 2) * 2.2 : 0)) * symbol.e - width / 2
             y: (44 + phase * (symbol.schnee ? 16 : 17)) * symbol.e - height / 2
             opacity: phase < 0.2 ? phase / 0.2 : phase > 0.7 ? (1 - phase) / 0.3 : 1
@@ -218,14 +222,14 @@ Item {
         Image {
             x: 14 * symbol.e; y: 32 * symbol.e
             width: 38 * symbol.e; height: width
-            source: Qt.resolvedUrl("../icons/bolt-glow.svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            source: parent.visible ? Qt.resolvedUrl("../icons/bolt-glow.svg") : ""
+            sourceSize: symbol.bildGroesse(width, height)
         }
         Image {
             x: 24 * symbol.e; y: 39 * symbol.e
             width: 17 * symbol.e; height: 23 * symbol.e
-            source: Qt.resolvedUrl("../icons/bolt.svg")
-            sourceSize: Qt.size(width * 2, height * 2)
+            source: parent.visible ? Qt.resolvedUrl("../icons/bolt.svg") : ""
+            sourceSize: symbol.bildGroesse(width, height)
         }
     }
 }

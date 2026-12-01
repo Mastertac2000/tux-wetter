@@ -1,1 +1,3 @@
+<!-- SPDX-FileCopyrightText: 2026 R. Bruns -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><radialGradient id="g"><stop offset="0" stop-color="#FFE45C" stop-opacity="0.75"/><stop offset="1" stop-color="#FFE45C" stop-opacity="0"/></radialGradient></defs><circle cx="5" cy="5" r="5" fill="url(#g)"/></svg>

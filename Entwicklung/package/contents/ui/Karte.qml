@@ -16,6 +16,8 @@ import "farben.js" as Fa
 import "zusatz.js" as Z
 import "sicherung.js" as S
 import "anbieter.js" as A
+import "vorlesen.js" as V
+import "sprache.js" as T
 
 // Die Wetterkarte im Glas-Look. Alle Masse beziehen sich auf eine 700×545 grosse Vorlage
 // und werden mit s skaliert; main.qml hält die Karte immer in diesem Seitenverhältnis.
@@ -25,6 +27,25 @@ Item {
     required property var wetter
     readonly property real s: Math.min(width / 700, height / 545)
     readonly property string sp: wetter.sprache
+    // Schriftgrösse immer mindestens 1 px (sonst meldet Qt bei initialer Grösse 0 Warnungen)
+    function px(n) {
+        return Math.max(1, n * s)
+    }
+    // Schatten-Effekt für Wettersymbole auf der hellen Karte (nur erzeugt, wenn hellModus aktiv ist)
+    Component {
+        id: schattenEffekt
+        MultiEffect { shadowEnabled: true; shadowColor: "#803A4570"; shadowBlur: 0.5; shadowVerticalOffset: 1 }
+    }
+
+    // Für Bildschirmleser (Orca): die Karte als Ganzes; die einzelnen Werte haben eigene Namen
+    // (Accessible.name), die die Zeichen ausschreiben (sag: „7°“ → „7 Grad“)
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Tux-Wetter, " + Plasmoid.configuration.locationName
+    function sag(text) {
+        return V.sprechbar(text, karte.sp)
+    }
+    // Abstand der Ortszeile vom rechten Rand: Platz für den Vorleseknopf, wenn es ihn gibt
+    readonly property real rechtsFrei: vorleseKnopf.visible ? 28 * karte.s + vorleseKnopf.width + 12 * karte.s : 30 * karte.s
     // Text in der Anzeigesprache (siehe main.qml)
     function t(text) {
         return karte.wetter.t.apply(null, arguments)
@@ -71,7 +92,9 @@ Item {
     }
     readonly property color hell: vorder
     function zahl(x) {
-        const s = x < 1 && x > 0 ? x.toFixed(1) : String(Math.round(x))
+        if (!x || x < 0.05)
+            return "0"
+        const s = x < 0.95 ? x.toFixed(1) : String(Math.round(x))
         return sp === "en" ? s : s.replace(".", ",")
     }
     // Farben des gewählten Farbschemas (Einstellungen)
@@ -83,12 +106,12 @@ Item {
 
     // ── Glas-Effekt: das Hintergrundbild scheint verschwommen durch die Karte ──
     // Das Hintergrundbild liegt im selben Fenster wie das Widget und wird mit ShaderEffectSource
-    // abgegriffen. In Leisten gibt es keins; dann bleibt die normale Karte.
-    readonly property var hintergrund: {
-        const c = Plasmoid.containment
-        return c && c.wallpaperGraphicsObject ? sichtbaresElement(c.wallpaperGraphicsObject) : null
-    }
+    // abgegriffen (wird auch nachgeführt, wenn das Wallpaper-Plugin asynchron nachlädt).
+    // In Leisten gibt es keins; dann bleibt die normale Karte.
+    property Item hintergrund: null
     readonly property bool glas: Plasmoid.configuration.glassEffect && hintergrund !== null
+    // Animationen der Karte nur aktualisieren, solange sie auch sichtbar ist (spart CPU im zugeklappten Leisten-Popup)
+    readonly property real animZeit: visible ? wetter.animationsZeit : 0
     // Zusätzlich erfasster Rand, damit der Weichzeichner an den Kanten nicht ausfranst
     readonly property real glasRand: 48
     property rect ausschnitt: Qt.rect(0, 0, 0, 0)
@@ -100,6 +123,8 @@ Item {
             return sichtbaresElement(element.item)
         if (element.width > 0 && element.height > 0)
             return element
+        if (!element.children)
+            return null
         for (let i = 0; i < element.children.length; i++) {
             const kind = sichtbaresElement(element.children[i])
             if (kind)
@@ -108,8 +133,19 @@ Item {
         return null
     }
 
+    function hintergrundAktualisieren() {
+        if (!Plasmoid.configuration.glassEffect) {
+            hintergrund = null
+            return
+        }
+        const c = Plasmoid.containment
+        const gefunden = c && c.wallpaperGraphicsObject ? sichtbaresElement(c.wallpaperGraphicsObject) : null
+        if (gefunden !== hintergrund)
+            hintergrund = gefunden
+    }
+
     function lageAktualisieren() {
-        if (!glas)
+        if (!glas || !hintergrund)
             return
         const p = karte.mapToItem(hintergrund, 0, 0)
         if (p.x !== ausschnitt.x || p.y !== ausschnitt.y
@@ -117,13 +153,24 @@ Item {
             ausschnitt = Qt.rect(p.x, p.y, width, height)
     }
 
-    // Das Widget kann auf dem Desktop verschoben werden; dafür gibt es kein Signal
+    onXChanged: lageAktualisieren()
+    onYChanged: lageAktualisieren()
+    onWidthChanged: lageAktualisieren()
+    onHeightChanged: lageAktualisieren()
+    onGlasChanged: lageAktualisieren()
+    Component.onCompleted: hintergrundAktualisieren()
+
+    // Hintergrund beim Einschalten des Glas-Effekts oder spätem Wallpaper-Laden ermitteln;
+    // langsamer Fallback (1 s) für Positionsänderungen des Desktop-Containers (schont CPU/Akku)
     Timer {
-        interval: 150
+        interval: karte.hintergrund === null ? 500 : 1000
         repeat: true
         triggeredOnStart: true
-        running: karte.glas && karte.visible
-        onTriggered: karte.lageAktualisieren()
+        running: Plasmoid.configuration.glassEffect && karte.visible
+        onTriggered: {
+            karte.hintergrundAktualisieren()
+            karte.lageAktualisieren()
+        }
     }
 
     ShaderEffectSource {
@@ -142,7 +189,7 @@ Item {
     Item {
         id: glasMaske
         visible: false
-        layer.enabled: true
+        layer.enabled: karte.glas
         width: hintergrundTextur.width
         height: hintergrundTextur.height
 
@@ -174,13 +221,32 @@ Item {
         maskSource: glasMaske
     }
 
+    // Abgerundetes Rechteck als ShapePath (kompatibel ab Qt 6.0, ohne Qt-6.8-Pflicht von PathRectangle)
+    component RundPfad: ShapePath {
+        property real x0: 0
+        property real y0: 0
+        property real w: karte.width
+        property real h: karte.height
+        readonly property real r: Math.max(0, Math.min(22 * karte.s, w / 2, h / 2))
+        startX: x0 + r
+        startY: y0
+        PathLine { x: x0 + w - r; y: y0 }
+        PathArc { x: x0 + w; y: y0 + r; radiusX: r; radiusY: r }
+        PathLine { x: x0 + w; y: y0 + h - r }
+        PathArc { x: x0 + w - r; y: y0 + h; radiusX: r; radiusY: r }
+        PathLine { x: x0 + r; y: y0 + h }
+        PathArc { x: x0; y: y0 + h - r; radiusX: r; radiusY: r }
+        PathLine { x: x0; y: y0 + r }
+        PathArc { x: x0 + r; y: y0; radiusX: r; radiusY: r }
+    }
+
     // Hintergrund: Verlauf des Farbschemas (Standard violett) mit Schimmer unten links
     Shape {
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
         opacity: (karte.glas ? Plasmoid.configuration.glassTint : Plasmoid.configuration.backgroundOpacity) / 100
 
-        ShapePath {
+        RundPfad {
             strokeColor: "transparent"
             fillGradient: LinearGradient {
                 x1: 0; y1: 0
@@ -189,9 +255,8 @@ Item {
                 GradientStop { position: 0.5; color: karte.verlauf[1] }
                 GradientStop { position: 1.0; color: karte.verlauf[2] }
             }
-            PathRectangle { width: karte.width; height: karte.height; radius: 22 * karte.s }
         }
-        ShapePath {
+        RundPfad {
             strokeColor: "transparent"
             fillGradient: RadialGradient {
                 centerX: karte.width * 0.05; centerY: karte.height * 1.05
@@ -200,13 +265,14 @@ Item {
                 GradientStop { position: 0.0; color: Qt.alpha(karte.schimmer, karte.hellModus ? 0.3 : 0.78) }
                 GradientStop { position: 1.0; color: Qt.alpha(karte.schimmer, 0) }
             }
-            PathRectangle { width: karte.width; height: karte.height; radius: 22 * karte.s }
         }
-        ShapePath {
+        RundPfad {
+            x0: 0.5; y0: 0.5
+            w: Math.max(0, karte.width - 1)
+            h: Math.max(0, karte.height - 1)
             fillColor: "transparent"
             strokeColor: karte.farbe(0.18)
             strokeWidth: 1
-            PathRectangle { x: 0.5; y: 0.5; width: karte.width - 1; height: karte.height - 1; radius: 22 * karte.s }
         }
     }
 
@@ -216,7 +282,7 @@ Item {
         visible: karte.glas
         preferredRendererType: Shape.CurveRenderer
 
-        ShapePath {
+        RundPfad {
             strokeColor: "transparent"
             fillGradient: LinearGradient {
                 x1: 0; y1: 0
@@ -225,13 +291,14 @@ Item {
                 GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.03) }
                 GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
             }
-            PathRectangle { width: karte.width; height: karte.height; radius: 22 * karte.s }
         }
-        ShapePath {
+        RundPfad {
+            x0: 0.6; y0: 0.6
+            w: Math.max(0, karte.width - 1.2)
+            h: Math.max(0, karte.height - 1.2)
             fillColor: "transparent"
             strokeWidth: 1.2
             strokeColor: karte.farbe(0.38)
-            PathRectangle { x: 0.6; y: 0.6; width: karte.width - 1.2; height: karte.height - 1.2; radius: 22 * karte.s }
         }
     }
 
@@ -246,7 +313,7 @@ Item {
         text: karte.wetter.fehler || karte.t("Lade Wetterdaten …")
         color: karte.gedimmt
         font.family: karte.schrift
-        font.pixelSize: 20 * karte.s
+        font.pixelSize: karte.px(20)
     }
 
     Item {
@@ -257,12 +324,14 @@ Item {
         WetterSymbol {
             // Auf der hellen Karte ein leichter Schatten, damit weisse Wolken sichtbar bleiben
             layer.enabled: karte.hellModus
-            layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#803A4570"; shadowBlur: 0.5; shadowVerticalOffset: 1 }
+            layer.effect: karte.hellModus ? schattenEffekt : null
             x: 26 * karte.s; y: 30 * karte.s
             width: 104 * karte.s; height: width
+            Accessible.role: Accessible.Graphic
+            Accessible.name: W.beschreibung(karte.wetter.code, karte.wetter.tag, karte.sp)
             code: karte.wetter.code
             tag: karte.wetter.tag
-            zeit: karte.wetter.animationsZeit
+            zeit: karte.animZeit
         }
 
         Text {
@@ -270,19 +339,22 @@ Item {
             x: 146 * karte.s; y: 24 * karte.s
             // Volle Breite bis zum rechten Rand (bzw. zum Ortsumschalter); sehr lange Namen werden erst
             // kleiner, dann gekürzt
-            width: Math.max(0, (ortWahl.visible ? ortWahl.x - 10 * karte.s : parent.width - 34 * karte.s) - x)
+            width: Math.max(0, (ortWahl.visible ? ortWahl.x - 10 * karte.s : parent.width - karte.rechtsFrei - 4 * karte.s) - x)
             height: 34 * karte.s
             verticalAlignment: Text.AlignVCenter
             fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: Math.round(18 * karte.s)
+            minimumPixelSize: Math.max(1, Math.round(18 * karte.s))
             elide: Text.ElideRight
             // Der Name kann von der Ortung (GeoJS) stammen: nie als HTML deuten
             textFormat: Text.PlainText
             text: Plasmoid.configuration.locationName
             color: karte.hell
             font.family: karte.schrift
-            font.pixelSize: 25 * karte.s
+            font.pixelSize: karte.px(25)
             font.weight: Font.Medium
+
+            Accessible.description: karte.t("Jetzt aktualisieren")
+            Accessible.onPressAction: karte.wetter.aktualisieren()
 
             MouseArea {
                 anchors.fill: parent
@@ -296,7 +368,7 @@ Item {
             id: ortWahl
             visible: karte.wetter.mehrereOrte
             anchors.right: parent.right
-            anchors.rightMargin: 30 * karte.s
+            anchors.rightMargin: karte.rechtsFrei
             anchors.verticalCenter: ort.verticalCenter
             spacing: 2 * karte.s
 
@@ -329,10 +401,16 @@ Item {
                     id: andereMaus
                     cursorShape: Qt.PointingHandCursor
                 }
-                TapHandler { onTapped: karte.wetter.ortZeigen(andereWarnung.a[0].ort) }
+                TapHandler { onTapped: if (andereWarnung.a.length) karte.wetter.ortZeigen(andereWarnung.a[0].ort) }
+                Accessible.role: Accessible.Button
+                Accessible.name: andereWarnung.a.length
+                    ? karte.sag(andereWarnung.a.map(x => karte.t("Für %1", x.ort.name) + ": " + V.warnText(x.liste[0], karte.wetter.jetzt, karte.sp)).join(". "))
+                    : ""
+                Accessible.description: karte.t("Klicken zeigt %1", andereWarnung.a.length ? andereWarnung.a[0].ort.name : "")
+                Accessible.onPressAction: if (andereWarnung.a.length) karte.wetter.ortZeigen(andereWarnung.a[0].ort)
                 QQC2.ToolTip.visible: andereMaus.hovered
-                QQC2.ToolTip.text: andereWarnung.a.map(x => x.ort.name + ": " + Wa.kurztext(x.liste[0], karte.wetter.jetzt, x.liste.length - 1, karte.sp)).join("\n")
-                                   + "\n" + karte.t("Klicken zeigt %1", andereWarnung.a.length ? andereWarnung.a[0].ort.name : "")
+                QQC2.ToolTip.text: andereWarnung.a.map(x => T.ohneHtml(x.ort.name) + ": " + Wa.kurztext(x.liste[0], karte.wetter.jetzt, x.liste.length - 1, karte.sp)).join("\n")
+                                   + "\n" + karte.t("Klicken zeigt %1", andereWarnung.a.length ? T.ohneHtml(andereWarnung.a[0].ort.name) : "")
             }
             Item { width: 4 * karte.s; height: 1; visible: andereWarnung.visible }
 
@@ -346,9 +424,13 @@ Item {
                           : (karte.wetter.ortsIndex >= 0 ? (karte.wetter.ortsIndex + 1) + "/" + karte.wetter.ortsListe.length : "–")
                     color: modelData === 0 ? karte.gedimmt : (wahlMaus.containsMouse ? karte.hell : karte.farbe(0.75))
                     font.family: karte.schrift
-                    font.pixelSize: (modelData === 0 ? 15 : 26) * karte.s
+                    font.pixelSize: karte.px(modelData === 0 ? 15 : 26)
                     leftPadding: modelData === 0 ? 0 : 4 * karte.s
                     rightPadding: leftPadding
+                    Accessible.role: modelData === 0 ? Accessible.StaticText : Accessible.Button
+                    Accessible.name: modelData < 0 ? karte.t("Vorheriger Ort") : modelData > 0 ? karte.t("Nächster Ort")
+                                     : (karte.wetter.ortsIndex >= 0 ? karte.t("Ort %1 von %2", karte.wetter.ortsIndex + 1, karte.wetter.ortsListe.length) : "")
+                    Accessible.onPressAction: if (modelData !== 0) karte.wetter.ortWechseln(modelData)
                     MouseArea {
                         id: wahlMaus
                         anchors.fill: parent
@@ -366,6 +448,8 @@ Item {
             id: grossTemp
             x: 140 * karte.s; y: 44 * karte.s
             text: karte.wetter.grad(karte.wetter.anzeigeTemp)
+            Accessible.name: karte.t(karte.wetter.fahrenheit ? "%1 Grad Fahrenheit" : "%1 Grad", text)
+                             + (karte.wetter.gemessen ? " (" + karte.t("gemessen") + ")" : "")
             color: karte.hell
             // Woher die Temperatur stammt: Messstation oder Vorhersagemodell
             HoverHandler { id: tempMaus }
@@ -378,10 +462,10 @@ Item {
             font.family: karte.schrift
             // Dreistellige Werte (z.B. -12 oder 104 °F) etwas kleiner, damit °C/°F nicht an die
             // Werte rechts stösst; die Grundlinie bleibt dabei gleich
-            font.pixelSize: 86 * karte.s * Math.min(1, Math.max(0, kopfWerte.x - 20 * karte.s - einheit.width - 8 * karte.s - x)
-                                              / Math.max(1, grossMass.advanceWidth))
+            font.pixelSize: Math.max(1, 86 * karte.s * Math.min(1, Math.max(0, kopfWerte.x - 20 * karte.s - einheit.width - 8 * karte.s - x)
+                                                                / Math.max(1, grossMass.advanceWidth)))
             font.weight: Font.Normal
-            topPadding: grossSchrift.ascent * (1 - font.pixelSize / (86 * karte.s))
+            topPadding: karte.s > 0 ? grossSchrift.ascent * (1 - font.pixelSize / (86 * karte.s)) : 0
         }
 
         // Masse der Temperatur in voller Grösse: Breite des Textes und Oberlänge der Schrift
@@ -393,7 +477,7 @@ Item {
         FontMetrics {
             id: grossSchrift
             font.family: karte.schrift
-            font.pixelSize: 86 * karte.s
+            font.pixelSize: karte.px(86)
             font.weight: Font.Normal
         }
 
@@ -409,9 +493,14 @@ Item {
                 Text {
                     required property bool modelData
                     text: modelData ? "°F" : "°C"
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData ? karte.t("Grad Fahrenheit") : karte.t("Grad Celsius")
+                    Accessible.checkable: true
+                    Accessible.checked: karte.wetter.fahrenheit === modelData
+                    Accessible.onPressAction: Plasmoid.configuration.useFahrenheit = modelData
                     color: karte.wetter.fahrenheit === modelData ? karte.hell : karte.farbe(0.4)
                     font.family: karte.schrift
-                    font.pixelSize: 23 * karte.s
+                    font.pixelSize: karte.px(23)
 
                     MouseArea {
                         anchors.fill: parent
@@ -443,10 +532,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Math.round(karte.wetter.wind) + "<font size=\"1\" color=\"" + (karte.hellModus ? "#B31B1F33" : "#B3FFFFFF") + "\"> km/h</font>"
                 textFormat: Text.StyledText
+                Accessible.name: karte.sag(karte.t("Wind %1 km/h", Math.round(karte.wetter.wind))
+                                           + (karte.wetter.windRichtung !== null
+                                              ? " " + karte.t("aus %1", W.himmelsrichtung(karte.wetter.windRichtung, karte.sp, true)) : ""))
                 // Bei einer Windwarnung in der Warnfarbe
                 color: karte.wetter.windWarnung ? (karte.hellModus ? Wa.AUF_HELL : Wa.AUF_KARTE)[karte.wetter.windWarnung.stufe] : karte.hell
                 font.family: karte.schrift
-                font.pixelSize: 23 * karte.s
+                font.pixelSize: karte.px(23)
                 font.weight: Font.Medium
             }
             // Windrichtung: Pfeil zeigt, wohin der Wind weht; Tooltip nennt, woher er kommt
@@ -482,9 +574,11 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: (karte.wetter.niederschlag < 0 ? "–" : karte.wetter.niederschlag) + "%"
+                Accessible.name: karte.wetter.niederschlag < 0 ? karte.t("Regenwahrscheinlichkeit heute unbekannt")
+                                 : karte.sag(karte.t("Regenwahrscheinlichkeit heute %1 %", karte.wetter.niederschlag))
                 color: karte.hell
                 font.family: karte.schrift
-                font.pixelSize: 23 * karte.s
+                font.pixelSize: karte.px(23)
                 font.weight: Font.Medium
             }
             Item { width: 14 * karte.s; height: 1 }
@@ -497,9 +591,10 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: karte.wetter.feuchte + "%"
+                Accessible.name: karte.sag(karte.t("Luftfeuchtigkeit %1 %", karte.wetter.feuchte))
                 color: karte.hell
                 font.family: karte.schrift
-                font.pixelSize: 23 * karte.s
+                font.pixelSize: karte.px(23)
                 font.weight: Font.Medium
             }
         }
@@ -514,7 +609,7 @@ Item {
             text: W.beschreibung(karte.wetter.code, karte.wetter.tag, karte.sp)
             color: karte.hell
             font.family: karte.schrift
-            font.pixelSize: 20 * karte.s
+            font.pixelSize: karte.px(20)
         }
 
         Text {
@@ -523,9 +618,10 @@ Item {
             anchors.rightMargin: 34 * karte.s
             y: 148 * karte.s
             text: karte.wetter.grad(karte.wetter.heuteMax) + "° / " + karte.wetter.grad(karte.wetter.heuteMin) + "°"
+            Accessible.name: karte.t("Heute höchstens %1, tiefstens %2 Grad", karte.wetter.grad(karte.wetter.heuteMax), karte.wetter.grad(karte.wetter.heuteMin))
             color: karte.hell
             font.family: karte.schrift
-            font.pixelSize: 23 * karte.s
+            font.pixelSize: karte.px(23)
 
             // Ab wann die Spanne gilt (OpenWeatherMap ohne Werte vom Morgen), zeigt ein Tooltip beim
             // Überfahren. Der Plasma-Tooltip aus main.qml erscheint nur in der Leiste, nicht auf dem
@@ -546,9 +642,10 @@ Item {
             anchors.rightMargin: 16 * karte.s
             anchors.baseline: hochTief.baseline
             text: karte.t("gefühlt %1°", karte.wetter.grad(karte.wetter.gefuehlt || 0))
+            Accessible.name: karte.sag(text)
             color: karte.gedimmt
             font.family: karte.schrift
-            font.pixelSize: 19 * karte.s
+            font.pixelSize: karte.px(19)
         }
 
         // ── Stundenwerte (in den Tagesdetails stattdessen die Temperaturkurve, siehe unten) ──
@@ -566,32 +663,38 @@ Item {
                     required property var modelData
                     width: parent.width / 6
                     height: 120 * karte.s
+                    // Für Bildschirmleser eine Zeile je Stunde: „14 Uhr: Bedeckt, 7 Grad“
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: karte.sag(stunde.modelData.zeit + ": " + W.beschreibung(stunde.modelData.code, stunde.modelData.tag, karte.sp)
+                                               + ", " + karte.wetter.grad(stunde.modelData.temp) + "°")
 
                     Text {
+                        Accessible.ignored: true
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: stunde.modelData.zeit
                         color: karte.gedimmt
                         font.family: karte.schrift
-                        font.pixelSize: 20 * karte.s
+                        font.pixelSize: karte.px(20)
                     }
                     WetterSymbol {
                         // Auf der hellen Karte ein leichter Schatten, damit weisse Wolken sichtbar bleiben
-                        layer.enabled: karte.hellModus
-                        layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#803A4570"; shadowBlur: 0.5; shadowVerticalOffset: 1 }
+                        layer.enabled: karte.hellModus && karte.tagDetails === null
+                        layer.effect: layer.enabled ? schattenEffekt : null
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 30 * karte.s
                         width: 54 * karte.s; height: width
                         code: stunde.modelData.code
                         tag: stunde.modelData.tag
-                        zeit: karte.wetter.animationsZeit
+                        zeit: karte.animZeit
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 84 * karte.s
+                        Accessible.ignored: true
                         text: karte.wetter.grad(stunde.modelData.temp) + "°"
                         color: karte.hell
                         font.family: karte.schrift
-                        font.pixelSize: 25 * karte.s
+                        font.pixelSize: karte.px(25)
                         font.weight: Font.Medium
                     }
                 }
@@ -611,9 +714,9 @@ Item {
                                           : (karte.tagDetails ? karte.tagDetails.stunden.map(x => ({ h: +x.zeit.substring(0, 2), temp: x.temp })) : [])
             readonly property real tiefst: punkte.length ? Math.min(...punkte.map(p => p.temp)) : 0
             readonly property real hoechst: punkte.length ? Math.max(...punkte.map(p => p.temp)) : 1
-            // Kurvenbereich unten; die Beschriftungen stehen über den Punkten
-            readonly property real oben: 80 * karte.s
-            readonly property real unten: 114 * karte.s
+            // Kurvenbereich unten; die Beschriftungen stehen über den Punkten (genug Abstand zum Symbol darüber)
+            readonly property real oben: 86 * karte.s
+            readonly property real unten: 115 * karte.s
             function xBei(h) { return (h + 0.5) / 24 * width }
             function yBei(temp) {
                 return unten - (temp - tiefst) / Math.max(1, hoechst - tiefst) * (unten - oben)
@@ -670,18 +773,18 @@ Item {
                         text: kurvenStunde.modelData.zeit
                         color: karte.gedimmt
                         font.family: karte.schrift
-                        font.pixelSize: 17 * karte.s
+                        font.pixelSize: karte.px(17)
                     }
                     WetterSymbol {
                         // Auf der hellen Karte ein leichter Schatten, damit weisse Wolken sichtbar bleiben
-                        layer.enabled: karte.hellModus
-                        layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#803A4570"; shadowBlur: 0.5; shadowVerticalOffset: 1 }
+                        layer.enabled: karte.hellModus && karte.tagDetails !== null
+                        layer.effect: layer.enabled ? schattenEffekt : null
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 22 * karte.s
                         width: 34 * karte.s; height: width
                         code: kurvenStunde.modelData.code
                         tag: kurvenStunde.modelData.tag
-                        zeit: karte.wetter.animationsZeit
+                        zeit: karte.animZeit
                     }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -695,7 +798,7 @@ Item {
                         text: karte.wetter.grad(kurvenStunde.temp) + "°"
                         color: karte.hell
                         font.family: karte.schrift
-                        font.pixelSize: 16 * karte.s
+                        font.pixelSize: karte.px(16)
                         font.weight: Font.Medium
                     }
                 }
@@ -723,7 +826,9 @@ Item {
             y: (grossTemp.y + grossTemp.baselineOffset + 198 * karte.s) / 2 - height / 2 + 2 * karte.s
             // Breite aus der natürlichen Textbreite (nicht aus der Zeile, sonst entsteht eine Bindungsschleife).
             // Aufgerundet mit 1 px Luft: fehlt dem Text auch nur ein Bruchteil eines Pixels, kürzt Qt ihn mit „…“
-            width: Math.min(dreieck.width + 6 * karte.s + Math.ceil(warnText.implicitWidth) + 1 + 22 * karte.s, rechtsFrei - 34 * karte.s)
+            // „· +2“ (weitere Warnungen) steht in einem eigenen Text, der nie gekürzt wird
+            readonly property real mehrBreite: warnMehr.visible ? warnMehr.implicitWidth + 4 * karte.s : 0
+            width: Math.max(0, Math.min(dreieck.width + 6 * karte.s + Math.ceil(warnText.implicitWidth) + 1 + mehrBreite + 22 * karte.s, rechtsFrei - 34 * karte.s))
             height: 22 * karte.s
             radius: height / 2
             color: w ? Wa.FARBEN[w.stufe] : "transparent"
@@ -739,6 +844,10 @@ Item {
                 enabled: warnband.seite !== ""
                 onTapped: Qt.openUrlExternally(warnband.seite)
             }
+            Accessible.role: seite ? Accessible.Button : Accessible.StaticText
+            Accessible.name: karte.sag(karte.wetter.warnungen.map(x => V.warnText(x, karte.wetter.jetzt, karte.sp)).join(". "))
+            Accessible.description: seite ? karte.t("Klicken öffnet die Warnseite von %1", w.quelle) : ""
+            Accessible.onPressAction: if (seite) Qt.openUrlExternally(seite)
             QQC2.ToolTip.visible: warnMaus.hovered && w !== null
             QQC2.ToolTip.text: karte.wetter.warnungen.map(x => Wa.langtext(x, karte.wetter.jetzt, karte.sp)).join("\n\n")
                                + (seite ? "\n\n" + karte.t("Klicken öffnet die Warnseite von %1", w.quelle) : "")
@@ -767,16 +876,28 @@ Item {
                 }
                 Text {
                     id: warnText
+                    Accessible.ignored: true
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(Math.ceil(implicitWidth) + 1, warnband.width - 22 * karte.s - dreieck.width - 6 * karte.s)
+                    width: Math.max(0, Math.min(Math.ceil(implicitWidth) + 1, warnband.width - 22 * karte.s - dreieck.width - 6 * karte.s - warnband.mehrBreite))
                     elide: Text.ElideRight
                     // Titel im Wortlaut des Wetterdienstes: nie als HTML deuten
                     textFormat: Text.PlainText
-                    text: warnband.w ? Wa.kurztext(warnband.w, karte.wetter.jetzt, karte.wetter.warnungen.length - 1, karte.sp) : ""
+                    text: warnband.w ? Wa.kurztext(warnband.w, karte.wetter.jetzt, 0, karte.sp) : ""
                     color: warnband.w ? Wa.SCHRIFT[warnband.w.stufe] : "white"
                     font.family: karte.schrift
-                    font.pixelSize: 13.5 * karte.s
+                    font.pixelSize: karte.px(13.5)
                     font.weight: Font.Medium
+                }
+                Text {
+                    id: warnMehr
+                    Accessible.ignored: true
+                    visible: karte.wetter.warnungen.length > 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: -2 * karte.s
+                    textFormat: Text.PlainText
+                    text: "· +" + (karte.wetter.warnungen.length - 1)
+                    color: warnText.color
+                    font: warnText.font
                 }
             }
         }
@@ -804,7 +925,7 @@ Item {
                     text: karte.tagDetails ? W.langerTag(karte.tagDetails.datum, karte.sp) : ""
                     color: karte.hell
                     font.family: karte.schrift
-                    font.pixelSize: 16 * karte.s
+                    font.pixelSize: karte.px(16)
                     font.weight: Font.Medium
                 }
                 Text {
@@ -812,7 +933,7 @@ Item {
                     text: karte.t("Stundenwerte · zurück mit Klick auf den Tag")
                     color: karte.gedimmt
                     font.family: karte.schrift
-                    font.pixelSize: 15 * karte.s
+                    font.pixelSize: karte.px(15)
                 }
             }
 
@@ -839,9 +960,10 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: karte.wetter.sonneAuf
+                        Accessible.ignored: true
                         color: karte.hell
                         font.family: karte.schrift
-                        font.pixelSize: 16 * karte.s
+                        font.pixelSize: karte.px(16)
                     }
                     Item { width: 6 * karte.s; height: 1 }
                     Image {
@@ -854,10 +976,13 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: karte.wetter.sonneUnter
+                        Accessible.ignored: true
                         color: karte.hell
                         font.family: karte.schrift
-                        font.pixelSize: 16 * karte.s
+                        font.pixelSize: karte.px(16)
                     }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: karte.sag(karte.t("Sonnenaufgang %1 · Sonnenuntergang %2", karte.wetter.sonneAuf, karte.wetter.sonneUnter))
                     HoverHandler { id: sonneMaus }
                     QQC2.ToolTip.visible: sonneMaus.hovered
                     QQC2.ToolTip.text: karte.t("Sonnenaufgang %1 · Sonnenuntergang %2", karte.wetter.sonneAuf, karte.wetter.sonneUnter)
@@ -892,6 +1017,8 @@ Item {
                         c.restore()
                         c.closePath(); c.fill()
                     }
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: m ? Z.mondName(phase, karte.sp) + ", " + karte.sag(karte.t("%1 % beleuchtet", Z.mondLicht(phase))) : ""
                     HoverHandler { id: mondMaus }
                     QQC2.ToolTip.visible: mondMaus.hovered
                     QQC2.ToolTip.text: m ? Z.mondName(phase, karte.sp) + ", " + karte.t("%1 % beleuchtet", Z.mondLicht(phase))
@@ -904,11 +1031,11 @@ Item {
                     model: [
                         { an: karte.wetter.uv !== null, name: "UV", wert: karte.wetter.uv !== null ? String(Math.round(karte.wetter.uv)) : "",
                           tipp: karte.wetter.uv !== null ? karte.t("UV-Index heute höchstens %1 (%2)", Math.round(karte.wetter.uv), Z.uvText(karte.wetter.uv, karte.sp)) : "" },
-                        { an: karte.wetter.luft !== null && karte.wetter.luft.eaqi !== null, name: karte.t("Luft"),
+                        { an: Plasmoid.configuration.airQuality && karte.wetter.luft !== null && karte.wetter.luft.eaqi !== null, name: karte.t("Luft"),
                           wert: karte.wetter.luft && karte.wetter.luft.eaqi !== null ? Z.luftText(karte.wetter.luft.eaqi, karte.sp) : "",
                           tipp: karte.wetter.luft && karte.wetter.luft.eaqi !== null
                                 ? karte.t("Europäischer Luftqualitätsindex %1 (%2)", Math.round(karte.wetter.luft.eaqi), Z.luftText(karte.wetter.luft.eaqi, karte.sp)) : "" },
-                        { an: karte.wetter.luft !== null && karte.wetter.luft.pollen !== null, name: karte.t("Pollen"),
+                        { an: Plasmoid.configuration.airQuality && karte.wetter.luft !== null && karte.wetter.luft.pollen !== null, name: karte.t("Pollen"),
                           wert: karte.wetter.luft && karte.wetter.luft.pollen ? Z.pollenKurz(karte.wetter.luft.pollen, karte.sp) : "",
                           tipp: karte.wetter.luft && karte.wetter.luft.pollen ? Z.pollenLang(karte.wetter.luft.pollen, karte.sp) : "" }
                     ]
@@ -922,13 +1049,13 @@ Item {
                             text: info.modelData.name + ":"
                             color: karte.gedimmt
                             font.family: karte.schrift
-                            font.pixelSize: 16 * karte.s
+                            font.pixelSize: karte.px(16)
                         }
                         Text {
                             text: info.modelData.wert
                             color: karte.hell
                             font.family: karte.schrift
-                            font.pixelSize: 16 * karte.s
+                            font.pixelSize: karte.px(16)
                         }
                         HoverHandler { id: infoMaus }
                         QQC2.ToolTip.visible: infoMaus.hovered
@@ -950,17 +1077,21 @@ Item {
                 spacing: 5 * karte.s
 
                 Text {
+                    Accessible.ignored: true
                     text: karte.t("Regen") + ":"
                     color: karte.gedimmt
                     font.family: karte.schrift
-                    font.pixelSize: 16 * karte.s
+                    font.pixelSize: karte.px(16)
                 }
                 Text {
+                    Accessible.ignored: true
                     text: Z.regenKurz(karte.wetter.regen, karte.wetter.jetzt, karte.sp)
                     color: karte.hell
                     font.family: karte.schrift
-                    font.pixelSize: 16 * karte.s
+                    font.pixelSize: karte.px(16)
                 }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: karte.sag(Z.regenText(karte.wetter.regen, karte.wetter.jetzt, karte.sp))
                 HoverHandler { id: regenMaus }
                 QQC2.ToolTip.visible: regenMaus.hovered
                 QQC2.ToolTip.text: Z.regenLang(karte.wetter.regen, karte.wetter.jetzt, karte.sp)
@@ -989,6 +1120,13 @@ Item {
                     width: parent.width
                     height: 27 * karte.s
 
+                    // Für Bildschirmleser eine Zeile je Tag: „Montag: Regen, 4 bis 8 Grad, …“; mit Stundenwerten
+                    // ein Knopf, der die Tagesdetails öffnet bzw. schliesst
+                    Accessible.role: mitDetails ? Accessible.Button : Accessible.StaticText
+                    Accessible.name: karte.sag(V.tagText(modelData, karte.wetter.fahrenheit, karte.sp))
+                    Accessible.description: mitDetails ? karte.t("Stundenwerte") : ""
+                    Accessible.onPressAction: if (mitDetails) karte.gewaehlterTag = karte.gewaehlterTag === index ? -1 : index
+
                     // Hervorhebung: gewählter Tag bzw. Maus darüber
                     Rectangle {
                         x: -8 * karte.s
@@ -1007,21 +1145,22 @@ Item {
                     }
 
                     Text {
+                        Accessible.ignored: true
                         anchors.verticalCenter: parent.verticalCenter
                         text: tagZeile.modelData.datum ? W.kurzerTag(tagZeile.modelData.datum, karte.sp) : tagZeile.modelData.name
                         color: karte.farbe(0.82)
                         font.family: karte.schrift
-                        font.pixelSize: 18 * karte.s
+                        font.pixelSize: karte.px(18)
                     }
                     WetterSymbol {
                         // Auf der hellen Karte ein leichter Schatten, damit weisse Wolken sichtbar bleiben
                         layer.enabled: karte.hellModus
-                        layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#803A4570"; shadowBlur: 0.5; shadowVerticalOffset: 1 }
+                        layer.effect: karte.hellModus ? schattenEffekt : null
                         anchors.verticalCenter: parent.verticalCenter
                         x: 88 * karte.s
                         width: 26 * karte.s; height: width
                         code: tagZeile.modelData.code
-                        zeit: karte.wetter.animationsZeit
+                        zeit: karte.animZeit
                     }
                     // Regen des Tages: Wahrscheinlichkeit und Menge, bei Neuschnee in cm mit Flocke
                     Row {
@@ -1032,13 +1171,14 @@ Item {
                         x: 126 * karte.s
                         spacing: 3 * karte.s
                         Text {
+                            Accessible.ignored: true
                             anchors.verticalCenter: parent.verticalCenter
                             text: [tagRegen.d.regen !== null && tagRegen.d.regen !== undefined ? tagRegen.d.regen + "%" : "",
                                    tagRegen.schnee ? karte.zahl(tagRegen.d.schnee) + " cm"
                                    : tagRegen.d.menge >= 0.1 ? karte.zahl(tagRegen.d.menge) + " mm" : ""].filter(x => x).join(" · ")
                             color: karte.hellModus ? "#1F6FB2" : "#8FD3FF"
                             font.family: karte.schrift
-                            font.pixelSize: 15 * karte.s
+                            font.pixelSize: karte.px(15)
                         }
                         Image {
                             visible: tagRegen.schnee
@@ -1047,20 +1187,22 @@ Item {
                             source: karte.symbolDatei("flocke")
                             sourceSize: Qt.size(width * 2, height * 2)
                         }
+                        readonly property string tipp: [tagRegen.d.regen !== null && tagRegen.d.regen !== undefined ? karte.t("Regenwahrscheinlichkeit %1 %", tagRegen.d.regen) : "",
+                                                        tagRegen.d.menge !== null && tagRegen.d.menge !== undefined ? karte.t("Niederschlag %1 mm", karte.zahl(tagRegen.d.menge)) : "",
+                                                        tagRegen.schnee ? karte.t("Neuschnee %1 cm", karte.zahl(tagRegen.d.schnee)) : ""].filter(x => x).join("\n")
                         HoverHandler { id: tagRegenMaus }
-                        QQC2.ToolTip.visible: tagRegenMaus.hovered
-                        QQC2.ToolTip.text: [tagRegen.d.regen !== null && tagRegen.d.regen !== undefined ? karte.t("Regenwahrscheinlichkeit %1 %", tagRegen.d.regen) : "",
-                                            tagRegen.d.menge !== null && tagRegen.d.menge !== undefined ? karte.t("Niederschlag %1 mm", karte.zahl(tagRegen.d.menge)) : "",
-                                            tagRegen.schnee ? karte.t("Neuschnee %1 cm", karte.zahl(tagRegen.d.schnee)) : ""].filter(x => x).join("\n")
+                        QQC2.ToolTip.visible: tagRegenMaus.hovered && tipp !== ""
+                        QQC2.ToolTip.text: tipp
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.right: spur.left
                         anchors.rightMargin: 12 * karte.s
+                        Accessible.ignored: true
                         text: karte.wetter.grad(tagZeile.modelData.min) + "°"
                         color: karte.gedimmt
                         font.family: karte.schrift
-                        font.pixelSize: 17 * karte.s
+                        font.pixelSize: karte.px(17)
                     }
                     Rectangle {
                         id: spur
@@ -1070,10 +1212,12 @@ Item {
                         height: 4 * karte.s
                         radius: height / 2
                         color: karte.farbe(0.14)
+                        clip: true
 
                         Rectangle {
-                            x: tagZeile.von * spur.width
-                            width: Math.max(spur.height, (tagZeile.bis - tagZeile.von) * spur.width)
+                            readonly property real b: Math.max(spur.height, Math.max(0, tagZeile.bis - tagZeile.von) * spur.width)
+                            x: Math.max(0, Math.min(spur.width - b, tagZeile.von * spur.width))
+                            width: Math.min(spur.width, b)
                             height: spur.height
                             radius: height / 2
                             gradient: Gradient {
@@ -1087,10 +1231,11 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.right: parent.right
+                        Accessible.ignored: true
                         text: karte.wetter.grad(tagZeile.modelData.max) + "°"
                         color: karte.hell
                         font.family: karte.schrift
-                        font.pixelSize: 18 * karte.s
+                        font.pixelSize: karte.px(18)
                     }
                 }
             }
@@ -1116,7 +1261,7 @@ Item {
                 // Warum die Daten nicht aktuell sind, beim Überfahren
                 HoverHandler { id: standMaus }
                 QQC2.ToolTip.visible: standMaus.hovered
-                QQC2.ToolTip.text: karte.wetter.fehler || karte.t("Keine neuen Daten seit mehr als zwei Aktualisierungen")
+                QQC2.ToolTip.text: T.ohneHtml(karte.wetter.fehler) || karte.t("Keine neuen Daten seit mehr als zwei Aktualisierungen")
 
                 Kirigami.Icon {
                     anchors.verticalCenter: parent.verticalCenter
@@ -1128,7 +1273,7 @@ Item {
                     text: karte.t("Stand %1", karte.wetter.standText()) + (karte.wetter.fehler ? " · " + karte.t("keine aktuellen Daten") : "")
                     color: karte.gedimmt
                     font.family: karte.schrift
-                    font.pixelSize: 14 * karte.s
+                    font.pixelSize: karte.px(14)
                 }
             }
         }
@@ -1142,11 +1287,11 @@ Item {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 8 * karte.s
             textFormat: Text.StyledText
-            text: A.quellenZeile(karte.wetter.anbieter, karte.sp)
+            text: A.quellenZeile(karte.wetter.anbieter, karte.sp, karte.wetter.gemessen ? karte.wetter.messung.quelle : "")
             color: karte.farbe(karte.hellModus ? 0.55 : 0.45)
             linkColor: color
             font.family: karte.schrift
-            font.pixelSize: 12 * karte.s
+            font.pixelSize: karte.px(12)
             onLinkActivated: link => Qt.openUrlExternally(link)
 
             HoverHandler {
@@ -1159,6 +1304,72 @@ Item {
     }
 
     // ── Angebot, die Einstellungen eines früheren Widgets zu übernehmen (main.qml angebot) ──
+    // ── Vorleseknopf oben rechts: Lautsprecher, während des Vorlesens ein Stopp-Zeichen ──
+    // Für sehbehinderte Nutzer gross und kontrastreich; auch ohne Wetterdaten da (liest dann die
+    // Meldung vor). Nur sichtbar, wenn die Sprachausgabe installiert ist (siehe main.qml).
+    Rectangle {
+        id: vorleseKnopf
+        visible: karte.wetter.kannVorlesen
+        x: parent.width - 28 * karte.s - width
+        // Mittig auf der Höhe des Ortsnamens (y 24, Höhe 34)
+        y: 41 * karte.s - height / 2
+        width: 44 * karte.s; height: width
+        radius: width / 2
+        color: karte.farbe(karte.wetter.liestVor ? 0.30 : vorleseMaus.hovered ? 0.22 : 0.12)
+        border.width: Math.max(1, 1.5 * karte.s)
+        border.color: karte.farbe(karte.wetter.liestVor ? 0.9 : 0.45)
+
+        Canvas {
+            id: vorleseBild
+            anchors.centerIn: parent
+            width: parent.width * 0.62; height: width
+            readonly property color f: karte.vorder
+            readonly property bool stopp: karte.wetter.liestVor
+            onFChanged: requestPaint()
+            onStoppChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onPaint: {
+                const c = getContext("2d"), b = width
+                c.reset()
+                c.fillStyle = f
+                c.strokeStyle = f
+                if (stopp) {
+                    // Stopp: abgerundetes Quadrat
+                    const a = b * 0.22, e = b * 0.56, r = b * 0.08
+                    c.beginPath()
+                    c.moveTo(a + r, a); c.lineTo(a + e - r, a); c.arcTo(a + e, a, a + e, a + r, r)
+                    c.lineTo(a + e, a + e - r); c.arcTo(a + e, a + e, a + e - r, a + e, r)
+                    c.lineTo(a + r, a + e); c.arcTo(a, a + e, a, a + e - r, r)
+                    c.lineTo(a, a + r); c.arcTo(a, a, a + r, a, r)
+                    c.closePath(); c.fill()
+                    return
+                }
+                // Lautsprecher: Kasten und Trichter
+                c.beginPath()
+                c.moveTo(b * 0.06, b * 0.36); c.lineTo(b * 0.26, b * 0.36); c.lineTo(b * 0.50, b * 0.14)
+                c.lineTo(b * 0.50, b * 0.86); c.lineTo(b * 0.26, b * 0.64); c.lineTo(b * 0.06, b * 0.64)
+                c.closePath(); c.fill()
+                // Schallwellen
+                c.lineWidth = Math.max(1.2, b * 0.08)
+                c.lineCap = "round"
+                c.beginPath(); c.arc(b * 0.52, b * 0.5, b * 0.18, -Math.PI / 4, Math.PI / 4); c.stroke()
+                c.beginPath(); c.arc(b * 0.52, b * 0.5, b * 0.34, -Math.PI / 3.6, Math.PI / 3.6); c.stroke()
+            }
+        }
+
+        HoverHandler {
+            id: vorleseMaus
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler { onTapped: karte.wetter.vorlesen() }
+        QQC2.ToolTip.visible: vorleseMaus.hovered
+        QQC2.ToolTip.text: karte.wetter.liestVor ? karte.t("Vorlesen beenden") : karte.t("Wetter vorlesen")
+
+        Accessible.role: Accessible.Button
+        Accessible.name: karte.wetter.liestVor ? karte.t("Vorlesen beenden") : karte.t("Wetter vorlesen")
+        Accessible.onPressAction: karte.wetter.vorlesen()
+    }
+
     Rectangle {
         id: angebotFlaeche
         readonly property var a: karte.wetter.angebot
@@ -1191,7 +1402,7 @@ Item {
                     text: karte.t("Frühere Einstellungen gefunden")
                     color: karte.vorder
                     font.family: karte.schrift
-                    font.pixelSize: 24 * karte.s
+                    font.pixelSize: karte.px(24)
                     font.weight: Font.DemiBold
                 }
                 Text {
@@ -1208,9 +1419,10 @@ Item {
                           : ""
                     color: karte.farbe(0.85)
                     font.family: karte.schrift
-                    font.pixelSize: 17 * karte.s
+                    font.pixelSize: karte.px(17)
                 }
-                Row {
+                Flow {
+                    width: parent.width
                     spacing: 10 * karte.s
                     PC3.Button {
                         icon.name: "dialog-ok-apply"
@@ -1227,12 +1439,15 @@ Item {
         }
     }
 
-    // ── Hinweis auf eine neue Version bei GitHub (main.qml neueVersion); heruntergeladen wird nichts ──
+    // ── Eingeblendetes kleines Update-Fenster direkt in der Wetterkarte (Start-Abfrage & Ergebnis) ──
     Rectangle {
         id: updateFlaeche
-        readonly property var v: karte.wetter.neueVersion
-        // Das Angebot früherer Einstellungen geht vor
-        visible: v !== null && karte.wetter.angebot === null
+        readonly property string zustand: karte.wetter.updateDialogZustand
+        readonly property var v: karte.wetter.updateDialogVersion || karte.wetter.neueVersion
+        readonly property bool sollSichtbar: karte.wetter.updateDialogOffen && karte.wetter.angebot === null
+        visible: opacity > 0.01
+        opacity: sollSichtbar ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         anchors.fill: parent
         radius: 22 * karte.s
         color: karte.hellModus ? "#B3FFFFFF" : "#A6000000"
@@ -1256,41 +1471,118 @@ Item {
                 width: parent.width - 48 * karte.s
                 spacing: 12 * karte.s
 
-                Text {
+                Row {
                     width: parent.width
-                    wrapMode: Text.Wrap
-                    // Versionsnummer von GitHub: nie als HTML deuten
-                    textFormat: Text.PlainText
-                    text: updateFlaeche.v ? karte.t("Tux-Wetter %1 ist erschienen", updateFlaeche.v.version) : ""
-                    color: karte.vorder
-                    font.family: karte.schrift
-                    font.pixelSize: 24 * karte.s
-                    font.weight: Font.DemiBold
+                    spacing: 12 * karte.s
+
+                    Item {
+                        width: 28 * karte.s
+                        height: 28 * karte.s
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Kirigami.Icon {
+                            anchors.fill: parent
+                            visible: updateFlaeche.zustand !== "suche"
+                            source: updateFlaeche.zustand === "aktuell" ? "dialog-ok-apply"
+                                  : updateFlaeche.zustand === "fehler" ? "dialog-warning"
+                                  : "system-software-update"
+                        }
+                        PC3.BusyIndicator {
+                            anchors.fill: parent
+                            running: updateFlaeche.zustand === "suche" && updateFlaeche.sollSichtbar
+                            visible: running
+                        }
+                    }
+
+                    Text {
+                        width: parent.width - 40 * karte.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap
+                        // Versionsnummer von GitHub: nie als HTML deuten
+                        textFormat: Text.PlainText
+                        text: updateFlaeche.zustand === "fragen" ? karte.t("Nach Updates suchen?")
+                            : updateFlaeche.zustand === "suche" ? karte.t("Suche auf GitHub nach Updates …")
+                            : updateFlaeche.zustand === "aktuell" ? karte.t("Tux-Wetter ist aktuell.")
+                            : updateFlaeche.zustand === "neu" && updateFlaeche.v
+                              ? karte.t("Tux-Wetter %1 ist erschienen", updateFlaeche.v.version)
+                            : karte.t("Nach Updates suchen?")
+                        color: karte.vorder
+                        font.family: karte.schrift
+                        font.pixelSize: karte.px(22)
+                        font.weight: Font.DemiBold
+                    }
                 }
+
                 Text {
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: updateFlaeche.v
+                    textFormat: Text.PlainText
+                    visible: text !== ""
+                    text: updateFlaeche.zustand === "fragen"
+                          ? karte.t("Soll Tux-Wetter jetzt auf GitHub nach einer neueren Version suchen?")
+                        : updateFlaeche.zustand === "neu"
                           ? karte.t("Installiert ist %1. Die neue Version gibt es auf GitHub; das Widget lädt sie nicht selbst herunter.",
                                     karte.wetter.eigeneVersion)
-                          : ""
+                        : updateFlaeche.zustand === "fehler" ? karte.wetter.updateDialogFehler
+                        : ""
                     color: karte.farbe(0.85)
                     font.family: karte.schrift
-                    font.pixelSize: 17 * karte.s
+                    font.pixelSize: karte.px(16)
                 }
+
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    visible: updateFlaeche.zustand === "fragen" || updateFlaeche.zustand === "aktuell"
+                    text: karte.t("Installierte Version: %1", karte.wetter.eigeneVersion)
+                    color: karte.farbe(0.62)
+                    font.family: karte.schrift
+                    font.pixelSize: karte.px(14)
+                }
+
                 // Nebeneinander; nur wenn das Widget sehr schmal ist, rutscht der zweite Knopf darunter
                 Flow {
                     width: parent.width
                     spacing: 10 * karte.s
+
                     PC3.Button {
+                        visible: updateFlaeche.zustand === "fragen"
+                        icon.name: "system-software-update"
+                        text: karte.t("Ja, suchen")
+                        highlighted: true
+                        onClicked: karte.wetter.updateManuellPruefen()
+                    }
+                    PC3.Button {
+                        visible: updateFlaeche.zustand === "fragen"
+                        icon.name: "dialog-cancel"
+                        text: karte.t("Nein")
+                        onClicked: karte.wetter.updateDialogSchliessen()
+                    }
+                    PC3.Button {
+                        visible: updateFlaeche.zustand === "suche"
+                        icon.name: "dialog-cancel"
+                        text: karte.t("Abbrechen")
+                        onClicked: karte.wetter.updateDialogSchliessen()
+                    }
+                    PC3.Button {
+                        visible: updateFlaeche.zustand === "neu"
                         icon.name: "internet-services"
                         text: karte.t("Download-Seite öffnen")
+                        highlighted: true
                         onClicked: karte.wetter.updateSeiteOeffnen()
                     }
                     PC3.Button {
-                        icon.name: "dialog-cancel"
-                        text: karte.t("Diese Version überspringen")
-                        onClicked: karte.wetter.updateUeberspringen()
+                        visible: updateFlaeche.zustand === "fehler"
+                        icon.name: "view-refresh"
+                        text: karte.t("Erneut versuchen")
+                        onClicked: karte.wetter.updateManuellPruefen()
+                    }
+                    PC3.Button {
+                        visible: updateFlaeche.zustand === "aktuell" || updateFlaeche.zustand === "neu" || updateFlaeche.zustand === "fehler"
+                        icon.name: "dialog-close"
+                        text: karte.t("Schließen")
+                        onClicked: karte.wetter.updateDialogSchliessen()
                     }
                 }
             }
