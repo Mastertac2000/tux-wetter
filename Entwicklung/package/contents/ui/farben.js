@@ -19,10 +19,17 @@ const SCHEMEN = [
     { id: "eigen", name: "Eigene Farben", farben: [], schimmer: "" }
 ]
 
-function hexZuRgb(hex) {
+function hexZuRgba(hex) {
     const h = String(hex).trim().replace(/^#/, "")
+    if (h.length === 8)
+        return [parseInt(h.substring(2, 4), 16), parseInt(h.substring(4, 6), 16),
+                parseInt(h.substring(6, 8), 16), parseInt(h.substring(0, 2), 16)]
     const s = h.length === 3 ? h.split("").map(c => c + c).join("") : h.slice(-6)
-    return [parseInt(s.substring(0, 2), 16), parseInt(s.substring(2, 4), 16), parseInt(s.substring(4, 6), 16)]
+    return [parseInt(s.substring(0, 2), 16), parseInt(s.substring(2, 4), 16), parseInt(s.substring(4, 6), 16), 255]
+}
+
+function hexZuRgb(hex) {
+    return hexZuRgba(hex).slice(0, 3)
 }
 
 function rgbZuHex(rgb) {
@@ -30,10 +37,17 @@ function rgbZuHex(rgb) {
 }
 
 function mischen(a, b, anteil) {
-    const x = hexZuRgb(a), y = hexZuRgb(b)
-    return rgbZuHex([0, 1, 2].map(i => x[i] + (y[i] - x[i]) * anteil))
+    const x = hexZuRgba(a), y = hexZuRgba(b)
+    const r = [0, 1, 2].map(i => x[i] + (y[i] - x[i]) * anteil)
+    const alpha = Math.round(Math.max(0, Math.min(255, x[3] + (y[3] - x[3]) * anteil)))
+    return alpha < 255 ? rgbZuHex([alpha, r[0], r[1], r[2]]) : rgbZuHex(r)
 }
 
+function mischenMitAlphaVonA(a, b, anteil) {
+    const x = hexZuRgba(a), y = hexZuRgba(b)
+    const r = [0, 1, 2].map(i => x[i] + (y[i] - x[i]) * anteil)
+    return x[3] < 255 ? rgbZuHex([x[3], r[0], r[1], r[2]]) : rgbZuHex(r)
+}
 function schema(id) {
     return SCHEMEN.find(x => x.id === id) || SCHEMEN[0]
 }
@@ -57,7 +71,7 @@ function verlauf(id, eigenStart, eigenEnde) {
 
 // Farbe des Schimmers unten links
 function schimmer(id, eigenStart) {
-    return id === "eigen" && gueltig(eigenStart) ? mischen(normalisieren(eigenStart), "#FFFFFF", 0.35) : schema(id === "eigen" ? "" : id).schimmer
+    return id === "eigen" && gueltig(eigenStart) ? mischenMitAlphaVonA(normalisieren(eigenStart), "#FFFFFF", 0.35) : schema(id === "eigen" ? "" : id).schimmer
 }
 
 // Relative Helligkeit nach WCAG (0 = schwarz, 1 = weiss)
@@ -76,5 +90,5 @@ function kontrastWeiss(hex) {
 
 // Helle Karte: die Farben des Schemas stark aufgehellt, so dass dunkle Schrift gut lesbar ist
 function verlaufHell(id, eigenStart, eigenEnde) {
-    return verlauf(id, eigenStart, eigenEnde).map(f => mischen(f, "#FFFFFF", 0.84))
+    return verlauf(id, eigenStart, eigenEnde).map(f => mischenMitAlphaVonA(f, "#FFFFFF", 0.84))
 }

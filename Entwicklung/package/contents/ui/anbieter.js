@@ -131,10 +131,10 @@ function brauchtSchluessel(id) {
 // MET Norway verlangt eine Kennung des Programms (ohne antwortet der Dienst mit 403) und wünscht darin
 // eine Kontaktmöglichkeit, damit es bei Problemen nachfragen kann statt zu sperren
 const KONTAKT = "https://github.com/Mastertac2000/tux-wetter"
-const KENNUNG = "TuxWetter/1.8 (KDE Plasma widget" + (KONTAKT ? "; " + KONTAKT : "") + ")"
+const KENNUNG = "TuxWetter/1.9 (KDE Plasma widget" + (KONTAKT ? "; " + KONTAKT : "") + ")"
 function kennung(version) {
     const m = String(version || "").match(/\d+(?:\.\d+)*/)
-    return "TuxWetter/" + (m ? m[0] : "1.8") + " (KDE Plasma widget" + (KONTAKT ? "; " + KONTAKT : "") + ")"
+    return "TuxWetter/" + (m ? m[0] : "1.9") + " (KDE Plasma widget" + (KONTAKT ? "; " + KONTAKT : "") + ")"
 }
 
 // Liste der abzufragenden Adressen; manche Anbieter brauchen mehrere Abfragen. Ein Eintrag ist eine
@@ -261,7 +261,8 @@ function ausOpenMeteo(d) {
     const h = d.hourly
     const t = d.daily
 
-    let start = h.time.indexOf(c.time.substring(0, 13) + ":00")
+    const cZeit = zeitText(c.time) || (Array.isArray(h.time) && zeitText(h.time[0])) || ""
+    let start = cZeit ? h.time.indexOf(cZeit.substring(0, 13) + ":00") : 0
     if (start < 0)
         start = 0
     const stunden = []
@@ -317,12 +318,20 @@ function ausOpenMeteo(d) {
         ? new Date(+s.substring(0, 4), +s.substring(5, 7) - 1, +s.substring(8, 10), +s.substring(11, 13), +s.substring(14, 16)).getTime()
         : Date.UTC(+s.substring(0, 4), +s.substring(5, 7) - 1, +s.substring(8, 10),
                    +s.substring(11, 13), +s.substring(14, 16)) - versatz
-    const jetztMs = zeitpunkt(c.time)
+    const jetztMs = cZeit ? zeitpunkt(cZeit) : Date.now()
     const boeen = [{ zeit: jetztMs, kmh: c.wind_gusts_10m }]
-    if (h.wind_gusts_10m)
+    if (h.wind_gusts_10m) {
+        let vorherMs = null
         for (let i = 0; i < h.time.length; i++)
-            if (zeitText(h.time[i]))
-                boeen.push({ zeit: zeitpunkt(h.time[i]), kmh: h.wind_gusts_10m[i] })
+            if (zeitText(h.time[i])) {
+                let ms = zeitpunkt(h.time[i])
+                // Doppelte Stunde bei Winterzeitumstellung eindeutig in die zweite Stunde legen
+                if (vorherMs !== null && ms <= vorherMs)
+                    ms = vorherMs + 3600000
+                vorherMs = ms
+                boeen.push({ zeit: ms, kmh: h.wind_gusts_10m[i] })
+            }
+    }
 
     const sonne = sonnenzeiten(t.sunrise && t.sunrise[0], t.sunset && t.sunset[0])
     return {
@@ -445,12 +454,15 @@ function ausOpenWeatherMap(jetzt, vorhersage) {
     const wind = jetzt.wind || {}
     const jw = (Array.isArray(jetzt.weather) && jetzt.weather[0]) || { id: 804, icon: "04d" }
     const jetztBoe = oderNull(wind.gust)
+    const aufOwm = sonne.sunrise ? ortszeit(sonne.sunrise, versatz, wieSystem).uhr : ""
+    const unterOwm = sonne.sunset ? ortszeit(sonne.sunset, versatz, wieSystem).uhr : ""
+    const sonneOwm = aufOwm && unterOwm && aufOwm !== unterOwm ? { auf: aufOwm, unter: unterOwm } : { auf: "", unter: "" }
     return {
         temperatur: jetzt.main.temp, code: wmoAusOpenWeatherMap(jw.id),
         gefuehlt: oderNull(jetzt.main.feels_like),
         windRichtung: oderNull(wind.deg),
-        sonnenAuf: sonne.sunrise ? ortszeit(sonne.sunrise, versatz, wieSystem).uhr : "",
-        sonnenUnter: sonne.sunset ? ortszeit(sonne.sunset, versatz, wieSystem).uhr : "",
+        sonnenAuf: sonneOwm.auf,
+        sonnenUnter: sonneOwm.unter,
         uv: null,   // nicht im kostenlosen Zugang; kommt aus den Zusatzdaten
         tag: String(jw.icon || "").endsWith("d"),
         wind: (wind.speed || 0) * 3.6, feuchte: gerundet(jetzt.main.humidity),
@@ -500,7 +512,7 @@ function ausWeatherApi(d) {
     const jetztSek = d.location.localtime_epoch
     const stunden = []
     for (const t of tage) {
-        for (const h of t.hour) {
+        for (const h of (t.hour || [])) {
             if (stunden.length < 6 && h.time_epoch + 3600 > jetztSek)
                 stunden.push({ zeit: h.time.substring(11, 16), temp: h.temp_c,
                                code: wmoAusWeatherApi(h.condition.code), tag: h.is_day === 1 })
@@ -508,16 +520,18 @@ function ausWeatherApi(d) {
     }
 
     const astro = tage[0].astro || {}
+    const aufWa = uhrAus12(astro.sunrise), unterWa = uhrAus12(astro.sunset)
+    const sonneWa = aufWa && unterWa && aufWa !== unterWa ? { auf: aufWa, unter: unterWa } : { auf: "", unter: "" }
     return {
         temperatur: c.temp_c, code: wmoAusWeatherApi(c.condition.code), tag: c.is_day === 1,
         gefuehlt: oderNull(c.feelslike_c),
         windRichtung: oderNull(c.wind_degree),
-        sonnenAuf: uhrAus12(astro.sunrise),
-        sonnenUnter: uhrAus12(astro.sunset),
+        sonnenAuf: sonneWa.auf,
+        sonnenUnter: sonneWa.unter,
         uv: oderNull(heute.uv),
-        wind: c.wind_kph, feuchte: gerundet(c.humidity),
+        wind: c.wind_kph || 0, feuchte: gerundet(c.humidity),
         boeen: naechste24([{ zeit: d.location.localtime_epoch * 1000, kmh: c.gust_kph }]
-                          .concat([].concat(...tage.map(t => t.hour)).map(h => ({ zeit: h.time_epoch * 1000, kmh: h.gust_kph }))),
+                          .concat([].concat(...tage.map(t => t.hour || [])).map(h => ({ zeit: h.time_epoch * 1000, kmh: h.gust_kph }))),
                           d.location.localtime_epoch * 1000),
         niederschlag: gerundet(Math.max(heute.daily_chance_of_rain || 0, heute.daily_chance_of_snow || 0)),
         heuteMax: heute.maxtemp_c, heuteMin: heute.mintemp_c, heuteDatum: tage[0].date, heuteAb: 0,
@@ -610,21 +624,25 @@ function ausMetNorway(met, om) {
     const sonne = sonneAus(om)
     // Tag oder Nacht für Zeitpunkte ohne _day/_night im Symbol: nach den Sonnenzeiten von heute
     const tagUm = tagPruefer(sonne, om)
-    // Zeitpunkte ohne gültige Temperatur überspringen (statt die ganze Antwort zu verwerfen)
-    const reihe = ((met.properties && met.properties.timeseries) || [])
-        .filter(e => e && zeitText(e.time) && e.data && e.data.instant && e.data.instant.details
+    // Zeitpunkte ohne gültige Temperatur oder mit ungültigem Zeitstempel überspringen
+    const stundeJetzt = Math.floor(Date.now() / 3600000) * 3600000
+    const alle = ((met.properties && met.properties.timeseries) || [])
+        .filter(e => e && zeitText(e.time) && !isNaN(Date.parse(e.time)) && e.data && e.data.instant && e.data.instant.details
                      && typeof e.data.instant.details.air_temperature === "number")
-        .map((e, i, alle) => {
+        .map((e, i, roh) => {
         const ms = Date.parse(e.time), o = ort(ms), d = e.data
-        const naechste = i + 1 < alle.length ? Date.parse(alle[i + 1].time) - ms : 3600000
+        const naechste = i + 1 < roh.length ? Date.parse(roh[i + 1].time) - ms : 3600000
         const block = d.next_1_hours || d.next_6_hours || d.next_12_hours || {}
         const w = wmoAusMet(block.summary && block.summary.symbol_code, tagUm(o.uhr))
-        // Niederschlag bis zum nächsten Zeitpunkt (stündlich bzw. 6-stündlich), ohne doppelt zu zählen
-        const mmBlock = naechste <= 3600000 ? d.next_1_hours : d.next_6_hours
+        // Niederschlag bis zum nächsten Zeitpunkt (6h-Block bei >=6h-Abstand oder falls nur 6h-Block existiert)
+        const mmBlock = (naechste >= 6 * 3600000 || (!d.next_1_hours && d.next_6_hours)) ? d.next_6_hours : d.next_1_hours
         return { ms: ms, ort: o, temp: d.instant.details.air_temperature, i: d.instant.details, code: w.code, tag: w.tag,
                  mm: mmBlock && mmBlock.details ? mmBlock.details.precipitation_amount || 0 : 0,
                  stuendlich: !!d.next_1_hours && naechste <= 3600000 }
     })
+    // Vergangene Stunden (aus dem MET-Cache) ausblenden; nur zurückfallen, wenn nichts Neueres da ist
+    const abJetzt = alle.filter(e => e.ms >= stundeJetzt)
+    const reihe = abJetzt.length ? abJetzt : alle
     if (!reihe.length)
         throw new Error("keine Vorhersagewerte")
     const jetzt = reihe[0], heute = jetzt.ort.datum
@@ -715,7 +733,7 @@ function ausDwd(bs, om) {
     const sonne = sonneAus(om)
     const tagUm = tagPruefer(sonne, om)
     const stundeJetzt = Math.floor(Date.now() / 3600000) * 3600000
-    const alle = (Array.isArray(bs.weather) ? bs.weather : []).filter(e => e && e.temperature != null && zeitText(e.timestamp)).map(e => {
+    const alle = (Array.isArray(bs.weather) ? bs.weather : []).filter(e => e && e.temperature != null && zeitText(e.timestamp) && !isNaN(Date.parse(e.timestamp))).map(e => {
         const ms = Date.parse(e.timestamp), o = ort(ms), w = wmoAusDwd(e, tagUm(o.uhr))
         const direktFeuchte = oderNull(e.relative_humidity)
         const feuchte = direktFeuchte !== null ? direktFeuchte : feuchteAusTaupunkt(e.temperature, e.dew_point)

@@ -55,11 +55,17 @@ Item {
     readonly property var tagDetails: gewaehlterTag >= 0 && gewaehlterTag < wetter.tage.length ? wetter.tage[gewaehlterTag] : null
     readonly property bool details: Plasmoid.configuration.showDetails
 
-    // Nach einer Minute ohne Klick wieder die nächsten Stunden zeigen
+    // Nach einer Minute ohne Klick wieder die nächsten Stunden zeigen (bei Tagwechsel neu starten)
     Timer {
-        running: karte.gewaehlterTag >= 0
+        id: tagDetailsTimer
         interval: 60000
         onTriggered: karte.gewaehlterTag = -1
+    }
+    onGewaehlterTagChanged: {
+        if (gewaehlterTag >= 0)
+            tagDetailsTimer.restart()
+        else
+            tagDetailsTimer.stop()
     }
     Connections {
         target: karte.wetter
@@ -862,7 +868,9 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 13 * karte.s; height: width
                     readonly property color farbe: warnband.w ? Wa.SCHRIFT[warnband.w.stufe] : "white"
+                    readonly property color bandFarbe: warnband.color
                     onFarbeChanged: requestPaint()
+                    onBandFarbeChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     onPaint: {
                         const c = getContext("2d"), b = width
@@ -1114,7 +1122,7 @@ Item {
                     required property int index
                     // Tagesdetails gibt es, wenn der Anbieter Stundenwerte für diesen Tag liefert
                     readonly property bool mitDetails: !!(modelData.stunden && modelData.stunden.length)
-                    readonly property real spanne: karte.wetter.bereichMax - karte.wetter.bereichMin
+                    readonly property real spanne: Math.max(1e-6, karte.wetter.bereichMax - karte.wetter.bereichMin)
                     readonly property real von: (modelData.min - karte.wetter.bereichMin) / spanne
                     readonly property real bis: (modelData.max - karte.wetter.bereichMin) / spanne
                     width: parent.width

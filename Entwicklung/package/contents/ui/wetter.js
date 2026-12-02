@@ -42,7 +42,7 @@ function beschreibungDe(code, tag) {
 function symbol(code, tag) {
     let name
     if (code === 0) name = tag ? "clear-day" : "clear-night"
-    else if (code <= 2) name = tag ? "partly-day" : "partly-night"
+    else if (code === 1 || code === 2) name = tag ? "partly-day" : "partly-night"
     else if (code === 3) name = "cloudy"
     else if (code === 45 || code === 48) name = "fog"
     else if (code >= 51 && code <= 57) name = "drizzle"
@@ -72,12 +72,15 @@ function datumAus(isoDatum) {
 }
 
 function kurzerTag(isoDatum, sp) {
-    return T.t(sp, TAGE[datumAus(isoDatum).getDay()])
+    const d = datumAus(isoDatum)
+    return isNaN(d.getTime()) ? "" : T.t(sp, TAGE[d.getDay()])
 }
 
 // „Montag, 27.10.“ bzw. „Monday, 10/27“
 function langerTag(isoDatum, sp) {
     const d = datumAus(isoDatum), z = n => (n < 10 ? "0" : "") + n
+    if (isNaN(d.getTime()))
+        return ""
     return T.t(sp, TAGE_LANG[d.getDay()]) + ", "
            + (sp === "en" ? (d.getMonth() + 1) + "/" + d.getDate() : z(d.getDate()) + "." + z(d.getMonth() + 1) + ".")
 }
@@ -87,6 +90,8 @@ const RICHTUNGEN = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"]
 const RICHTUNGEN_LANG = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"]
 
 function himmelsrichtung(grad, sp, lang) {
+    if (grad === null || grad === undefined || !isFinite(grad))
+        return ""
     const i = Math.round(((grad % 360) + 360) % 360 / 45) % 8
     return T.t(sp, (lang ? RICHTUNGEN_LANG : RICHTUNGEN)[i])
 }

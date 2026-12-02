@@ -69,7 +69,7 @@ Item {
                                       schauer: [24, 34, 44], schnee: [20, 32, 44] })[art] || []
 
     // Gemeinsamer Takt 0…1; jeder Tropfen läuft darin versetzt
-    readonly property real takt: (zeit / (schnee ? 2.6 : art === "niesel" ? 1.3 : 0.9)) % 1
+    readonly property real takt: (Math.max(0, zeit) / (schnee ? 2.6 : art === "niesel" ? 1.3 : 0.9)) % 1
 
     // ── Sonne: Strahlen drehen sich langsam und werden sanft grösser und kleiner ──
     Item {
@@ -217,7 +217,7 @@ Item {
     Item {
         anchors.fill: parent
         visible: symbol.gewitter
-        opacity: visible ? symbol.blitzHelligkeit((symbol.zeit * 1000) % (symbol.blitzPause + 820) - symbol.blitzPause) : 0
+        opacity: visible ? symbol.blitzHelligkeit((Math.max(0, symbol.zeit) * 1000) % (symbol.blitzPause + 820) - symbol.blitzPause) : 0
 
         Image {
             x: 14 * symbol.e; y: 32 * symbol.e

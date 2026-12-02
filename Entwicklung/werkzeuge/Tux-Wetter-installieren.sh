@@ -39,7 +39,7 @@ frage() {  # Ja = 0, Nein = 1
     fi
     [ -n "$TEST" ] && { echo "$1 → ja (Test)"; return 0; }
     local antwort
-    read -r -p "$1 [J/n] " antwort
+    read -r -p "$1 [J/n] " antwort || return 1
     [ -z "$antwort" ] || [[ "$antwort" =~ ^[JjYy] ]]
 }
 
@@ -100,15 +100,23 @@ plasma_start() {
 
 # ── Umstieg von einer älteren Kennung: Widgets in der Plasma-Konfiguration umschreiben ──
 if [ "$ALTE_WIDGETS" -gt 0 ]; then
+    if ! plasma_stopp; then
+        pgrep -u "$(id -u)" -x plasmashell >/dev/null || plasma_start
+        fehler "Plasma liess sich nicht rechtzeitig beenden; die alten Widgets wurden sicherheitshalber nicht umgestellt."
+    fi
     SICHERUNG="$APPLETSRC.vor-$KENNUNG-$(date +%Y%m%d-%H%M%S)"
-    cp -p "$APPLETSRC" "$SICHERUNG" || fehler "Die Plasma-Einstellungen konnten nicht gesichert werden; es wurde nichts umgestellt."
-    plasma_stopp || fehler "Plasma liess sich nicht rechtzeitig beenden; die alten Widgets wurden sicherheitshalber nicht umgestellt."
-    sed -i -E "s/^plugin=ch\.[a-z]+\.(tuxwetter|glaswetter)\$/plugin=$KENNUNG/" "$APPLETSRC"
+    cp -p "$APPLETSRC" "$SICHERUNG" || { plasma_start; fehler "Die Plasma-Einstellungen konnten nicht gesichert werden; es wurde nichts umgestellt."; }
+    sed -i -E "s/^plugin=ch\.[a-z]+\.(tuxwetter|glaswetter)\$/plugin=$KENNUNG/" "$APPLETSRC" || { plasma_start; fehler "Die Plasma-Einstellungen liessen sich nicht umschreiben. Sicherung: $SICHERUNG"; }
     plasma_start
     echo "Umgestellt: $ALTE_WIDGETS Widget(s); Sicherung: $SICHERUNG"
 else
-    plasma_stopp || true
-    plasma_start
+    if plasma_stopp; then
+        plasma_start
+    elif [ -n "$DIENST" ]; then
+        systemctl --user restart plasma-plasmashell
+    elif ! pgrep -u "$(id -u)" -x plasmashell >/dev/null; then
+        plasma_start
+    fi
 fi
 # Alte Fassung(en) entfernen
 while IFS= read -r alt; do
@@ -135,12 +143,13 @@ elif [ "$VORHANDEN" -eq 0 ] && frage "$NAME ist installiert. Soll es gleich auf 
         # warten, bis Plasma wieder bereit ist (höchstens 30 Sekunden)
         for _ in $(seq 1 60); do "$QDBUS" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1 && break; sleep 0.5; done
         sleep 2
-        ERGEBNIS="$("$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+        if ERGEBNIS="$("$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
             var d = desktopsForActivity(currentActivity())[0] || desktops()[0];
             var r = screenGeometry(d.screen);
             var w = d.addWidget('$KENNUNG', Math.max(0, r.width - 620), 60, 560, 436);
-            print(w ? 'ok' : 'nein');" 2>&1)"
-        [[ "$ERGEBNIS" == *ok* ]] && ANGELEGT=1
+            print(w ? 'ok' : 'nein');" 2>/dev/null)" && grep -qx 'ok' <<< "$ERGEBNIS"; then
+            ANGELEGT=1
+        fi
     fi
     if [ -n "$ANGELEGT" ]; then
         info "Fertig! $NAME V$VERSION (KDE-Version) liegt oben rechts auf dem Desktop.

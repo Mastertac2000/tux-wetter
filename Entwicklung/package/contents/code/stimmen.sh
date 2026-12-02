@@ -181,8 +181,8 @@ block_entfernen_paar() {
 block_entfernen() {
     local datei="$SPD/speechd.conf"
     [ -f "$datei" ] || return 0
-    block_entfernen_paar "$datei" "$ANFANG" "$ENDE"
-    block_entfernen_paar "$datei" "$ALT_ANFANG" "$ALT_ENDE"
+    block_entfernen_paar "$datei" "$ANFANG" "$ENDE" || return 1
+    block_entfernen_paar "$datei" "$ALT_ANFANG" "$ALT_ENDE" || return 1
     if grep -qxF "$ANGELEGT" "$datei" || grep -qxF "$ALT_ANGELEGT" "$datei"; then
         local ohne_marker
         ohne_marker="$(mktemp)" || return 1
@@ -251,7 +251,7 @@ speechd_konfigurieren() {
     done
 
     if [ "${#vorhanden[@]}" -eq 0 ]; then
-        block_entfernen
+        block_entfernen || abbruch "speechd.conf liess sich nicht bereinigen"
         rm -f "$SPD/modules/$MODUL.conf"
         rmdir "$SPD/modules" "$SPD" 2>/dev/null || true
         rm -rf "$ZIEL"
@@ -259,7 +259,7 @@ speechd_konfigurieren() {
     fi
 
     case "$ZIEL" in
-        *\'*|*\"*) abbruch "Pfad enthält unzulässige Anführungszeichen: $ZIEL" ;;
+        *\'*|*\"*|*\\*|*\$*|*\`*|*$'\n'*) abbruch "Pfad enthält unzulässige Zeichen: $ZIEL" ;;
     esac
     lizenzen_schreiben
     mkdir -p "$SPD/modules"
@@ -287,12 +287,13 @@ EOF
     } > "$SPD/modules/$MODUL.conf"
 
     local konf="$SPD/speechd.conf"
-    block_entfernen
+    block_entfernen || abbruch "speechd.conf liess sich nicht bereinigen"
     if [ ! -f "$konf" ]; then
         if [ -f /etc/speech-dispatcher/speechd.conf ]; then
-            { echo "$ANGELEGT"; cat /etc/speech-dispatcher/speechd.conf; } > "$konf"
+            # LogLevel 1 verhindert, dass speech-dispatcher.log auf /run/user im Langzeitbetrieb vollläuft
+            { echo "$ANGELEGT"; sed -E 's/^[[:space:]]*LogLevel[[:space:]]+[0-9]+/LogLevel 1/' /etc/speech-dispatcher/speechd.conf; } > "$konf"
         else
-            echo "$ANGELEGT" > "$konf"
+            { echo "$ANGELEGT"; echo "LogLevel 1"; } > "$konf"
         fi
     fi
 
@@ -314,10 +315,10 @@ EOF
         fi
         echo "AddModule \"$MODUL\" \"sd_generic\" \"$MODUL.conf\""
         # Bestehende LanguageDefaultModule-Einträge des Benutzers (z. B. ein eigenes piper-Modul) nicht überschreiben
-        if [ -n "$hat_de" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+"?de"?' "$konf"; then
+        if [ -n "$hat_de" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+("de"|de)([[:space:]]|$)' "$konf"; then
             echo "LanguageDefaultModule \"de\" \"$MODUL\""
         fi
-        if [ -n "$hat_en" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+"?en"?' "$konf"; then
+        if [ -n "$hat_en" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+("en"|en)([[:space:]]|$)' "$konf"; then
             echo "LanguageDefaultModule \"en\" \"$MODUL\""
         fi
         echo "$ENDE"
@@ -334,6 +335,7 @@ EOF
             abbruch "speechd.conf liess sich nicht aktualisieren"
         fi
     else
+        [ -s "$konf" ] && [ "$(tail -c 1 "$konf" | wc -l)" -eq 0 ] && printf '\n' >> "$konf"
         cat "$block" >> "$konf"
     fi
     rm -f "$block"
@@ -347,9 +349,21 @@ trap aufraeumen EXIT
 trap 'aufraeumen; exit 130' INT
 trap 'aufraeumen; exit 143' TERM
 
+sperren() {
+    command -v flock >/dev/null || return 0
+    local lock="${XDG_RUNTIME_DIR:-/tmp}/tux-wetter-stimmen-$(id -u).lock"
+    exec 9>"$lock" || abbruch "Sperrdatei nicht anlegbar"
+    flock -n 9 || abbruch "Ein anderer Vorgang für die Stimmen läuft bereits"
+}
+
+entsperren() {
+    exec 9>&- 2>/dev/null || true
+}
+
 installieren() {
     local id="$1"
     ist_gueltig "$id" || abbruch "Unbekannte Stimme: $id"
+    sperren
     local vor_fehler=""
     vor_fehler="$(voraussetzungen_fehler || true)"
     [ -z "$vor_fehler" ] || abbruch "Voraussetzung fehlt: $vor_fehler"
@@ -381,14 +395,26 @@ installieren() {
 
     mkdir -p "$ZIEL/stimmen" || abbruch "Ordner $ZIEL lässt sich nicht anlegen"
     if [ -n "$piper_neu" ]; then
-        rm -rf "$ZIEL/piper"
-        mv "$tmp/entpackt/piper" "$ZIEL/piper" || abbruch "Piper liess sich nicht einrichten"
+        local piper_tmp="$ZIEL/piper.neu.$$" piper_alt="$ZIEL/piper.alt.$$"
+        rm -rf "$piper_tmp" "$piper_alt"
+        cp -a "$tmp/entpackt/piper" "$piper_tmp" || { rm -rf "$piper_tmp"; abbruch "Piper liess sich nicht einrichten"; }
+        if [ -d "$ZIEL/piper" ]; then
+            mv "$ZIEL/piper" "$piper_alt" || { rm -rf "$piper_tmp"; abbruch "Piper liess sich nicht einrichten"; }
+        fi
+        if mv "$piper_tmp" "$ZIEL/piper"; then
+            rm -rf "$piper_alt"
+        else
+            [ -d "$piper_alt" ] && mv "$piper_alt" "$ZIEL/piper"
+            rm -rf "$piper_tmp"
+            abbruch "Piper liess sich nicht einrichten"
+        fi
     fi
     sprechen_schreiben "$ZIEL/sprechen.sh"
     mv -f "$tmp/$id.onnx" "$tmp/$id.onnx.json" "$ZIEL/stimmen/" || abbruch "Stimme liess sich nicht speichern"
     [ -f "$tmp/MODEL_CARD" ] && mv -f "$tmp/MODEL_CARD" "$ZIEL/stimmen/$id.MODEL_CARD" || true
 
     speechd_konfigurieren
+    entsperren
     spd_neu
     status_ausgeben
 }
@@ -396,8 +422,10 @@ installieren() {
 entfernen() {
     local id="$1"
     ist_gueltig "$id" || abbruch "Unbekannte Stimme: $id"
+    sperren
     rm -f "$ZIEL/stimmen/$id.onnx" "$ZIEL/stimmen/$id.onnx.json" "$ZIEL/stimmen/$id.MODEL_CARD"
     speechd_konfigurieren
+    entsperren
     spd_neu
     status_ausgeben
 }

@@ -89,10 +89,9 @@ PlasmoidItem {
     property real bereichMin: 0
     property real bereichMax: 1
 
-    // Gemeinsamer Animationstakt aller Wettersymbole in Sekunden. 25 Bilder pro Sekunde reichen
-    // für die langsamen Bewegungen; mit der Bildrate des Monitors müsste plasmashell den ganzen
-    // Desktop viel öfter neu zeichnen.
-    readonly property double animationsStart: Date.now()
+    // Gemeinsamer Animationstakt aller Wettersymbole in Sekunden (monoton, immun gegen NTP-Zeitsprünge).
+    // 25 Bilder pro Sekunde reichen für die langsamen Bewegungen.
+    property double _letzterTakt: Date.now()
     property real animationsZeit: 0
 
     function grad(celsius) {
@@ -224,14 +223,20 @@ PlasmoidItem {
 
     // ── Standort über die IP-Adresse (GeoJS), höchstens alle 10 Minuten ──
     property double standortZeit: 0
+    property int standortNr: 0
     function standortBestimmen(dann) {
+        const snr = ++standortNr
         const xhr = new XMLHttpRequest()
         const fristAus = xhrMitFrist(xhr, 15000)
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
             fristAus()
+            if (zerstoert || snr !== standortNr)
+                return
             const k = Plasmoid.configuration
+            if (!k.autoLocation || !k.autoActive)
+                return
             try {
                 if (xhr.status !== 200)
                     throw new Error("Status " + xhr.status)
@@ -241,7 +246,7 @@ PlasmoidItem {
                 standortZeit = Date.now()
                 k.autoPlace = JSON.stringify(s)
                 // Kleine Schwankungen der Ortung (unter 2 km) nicht als Ortswechsel werten
-                if (k.autoLocation && k.autoActive && (O.km(breite, laenge, s.lat, s.lon) >= 2 || s.name !== k.locationName)) {
+                if (O.km(breite, laenge, s.lat, s.lon) >= 2 || s.name !== k.locationName) {
                     const verschoben = s.lat !== breite || s.lon !== laenge
                     ortSetzen(s.name, s.lat, s.lon)
                     // Neue Koordinaten lösen über einstellungGeaendert() selbst eine Abfrage aus;
@@ -251,6 +256,8 @@ PlasmoidItem {
                 }
             } catch (e) {
                 console.warn("Tux-Wetter: Standort nicht bestimmbar:", e)
+                // Bei Fehler/Offline 5 Minuten warten statt jede Minute erneut anzufragen
+                standortZeit = Date.now() - 5 * 60000
             }
             dann()
         }
@@ -260,6 +267,9 @@ PlasmoidItem {
 
     // Zählt die Abfragen, damit eine verspätete Antwort keine neuere überschreibt
     property int abfrageNr: 0
+    property int warnAbfrageNr: 0
+    property int orteWarnAbfrageNr: 0
+    property bool zerstoert: false
     // Fehlgeschlagene Abfragen in Folge; bestimmt die Wartezeit bis zum nächsten Versuch
     property int fehlversuche: 0
 
@@ -305,8 +315,17 @@ PlasmoidItem {
         try {
             db().transaction(function (tx) {
                 sicherungTabelle(tx)
+                // Keine API-Schlüssel im Klartext in der lokalen SQLite-Auto-Sicherung speichern
                 tx.executeSql("INSERT OR REPLACE INTO einstellungen VALUES (?, ?, ?)",
-                              [String(Plasmoid.id), Date.now(), S.datei(n => k[n], true, Date.now())])
+                              [String(Plasmoid.id), Date.now(), S.datei(n => k[n], false, Date.now())])
+                // Ältere Sicherungszeilen ggf. von früher gespeicherten API-Schlüsseln bereinigen
+                const alt = tx.executeSql("SELECT widget, inhalt FROM einstellungen")
+                for (let i = 0; i < alt.rows.length; i++) {
+                    const z = alt.rows.item(i)
+                    const bereinigt = S.ohneGeheim(z.inhalt)
+                    if (bereinigt !== null)
+                        tx.executeSql("UPDATE einstellungen SET inhalt = ? WHERE widget = ?", [bereinigt, z.widget])
+                }
                 // Die zehn neuesten genügen
                 tx.executeSql("DELETE FROM einstellungen WHERE widget NOT IN "
                               + "(SELECT widget FROM einstellungen ORDER BY stand DESC LIMIT 10)")
@@ -359,6 +378,8 @@ PlasmoidItem {
             k.autoActive = true
         else if (e.autoLocation === false)
             k.autoActive = false
+        if (e.askUpdateOnStart === false && updateDialogOffen && updateDialogZustand === "fragen")
+            updateDialogOffen = false
         k.restoreChecked = true
     }
 
@@ -434,6 +455,7 @@ PlasmoidItem {
     function updateDialogSchliessen() {
         updateAbbrechen()
         updateDialogOffen = false
+        neueVersion = null
     }
 
     function updateManuellPruefen() {
@@ -554,11 +576,18 @@ PlasmoidItem {
                     zeile = r.rows.item(0)
             })
             // Mehr als einen Tag alte Daten helfen nicht weiter
-            if (zeile && Date.now() - zeile.stand < 24 * 3600000)
-                uebernehmen(JSON.parse(zeile.inhalt), schluesselJetzt(), new Date(zeile.stand))
-            zusatzLaden()
+            if (zeile && Date.now() - zeile.stand < 24 * 3600000) {
+                const daten = JSON.parse(zeile.inhalt)
+                if (daten && Array.isArray(daten.tage))
+                    uebernehmen(daten, schluesselJetzt(), new Date(zeile.stand))
+            }
         } catch (e) {
             console.warn("Tux-Wetter: Zwischenspeicher nicht lesbar:", e)
+        }
+        try {
+            zusatzLaden()
+        } catch (e) {
+            console.warn("Tux-Wetter: Zusatzspeicher nicht lesbar:", e)
         }
     }
 
@@ -663,6 +692,8 @@ PlasmoidItem {
         xhr.send()
     }
 
+    // Parallele Abfragen derselben gecachten Warn-URL (z. B. MeteoAlarm Schweiz) bündeln
+    property var warnInArbeit: ({})
     function warnungenFuer(d, b, l, zusatz, fertig, gilt) {
         const url = d.adresse(b, l, zusatz, sprache)
         // Antworten für alle Orte (Schweiz) nur alle paar Minuten neu laden
@@ -675,24 +706,48 @@ PlasmoidItem {
             }
             return
         }
+        const liefern = function (antwort) {
+            if (!gilt())
+                return
+            try {
+                fertig(d.auswerten(antwort, Date.now(), b, l, sprache))
+            } catch (e) {
+                console.warn("Tux-Wetter: Warnungen von", d.name, "nicht lesbar:", e)
+            }
+        }
+        if (d.zwischenspeichern) {
+            if (warnInArbeit[url]) {
+                warnInArbeit[url].push(liefern)
+                return
+            }
+            warnInArbeit[url] = [liefern]
+        }
         const xhr = new XMLHttpRequest()
         const fristAus = xhrMitFrist(xhr, 20000)
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
             fristAus()
-            if (!gilt())
+            const wartende = d.zwischenspeichern ? (warnInArbeit[url] || []) : [liefern]
+            if (d.zwischenspeichern)
+                delete warnInArbeit[url]
+            if (zerstoert)
+                return
+            if (!d.zwischenspeichern && !gilt())
                 return
             if (xhr.status !== 200)
                 return console.warn("Tux-Wetter: Warnungen von", d.name, "nicht abrufbar, Status", xhr.status)
+            let antwort
             try {
-                const antwort = JSON.parse(xhr.responseText)
-                if (d.zwischenspeichern)
-                    Wa.speichern(url, antwort, Date.now())
-                fertig(d.auswerten(antwort, Date.now(), b, l, sprache))
+                antwort = JSON.parse(xhr.responseText)
             } catch (e) {
                 console.warn("Tux-Wetter: Warnungen von", d.name, "nicht lesbar:", e)
+                return
             }
+            if (d.zwischenspeichern)
+                Wa.speichern(url, antwort, Date.now())
+            for (const cb of wartende)
+                cb(antwort)
         }
         xhr.open("GET", url)
         const kopf = d.kopf ? d.kopf(sprache) : {}
@@ -703,14 +758,17 @@ PlasmoidItem {
 
     // Der angezeigte Ort: gemerkt in warnArea
     function amtlichAbfragen(nr, sk) {
+        const wnr = ++warnAbfrageNr
         amtlichFuer(breite, laenge, Plasmoid.configuration.warnArea, v => Plasmoid.configuration.warnArea = v,
-                    liste => amtlicheWarnungen = liste, () => nr === abfrageNr && sk === schluesselJetzt())
+                    liste => amtlicheWarnungen = liste,
+                    () => !zerstoert && nr === abfrageNr && wnr === warnAbfrageNr && sk === schluesselJetzt())
     }
 
     // ── Warnungen für die anderen Orte der Ortsliste (nur amtliche) ──
     // Gemerkt wird das Land je Ort in warnAreas (JSON: { "Breite|Länge": "…" }).
     property var orteWarnungen: ({})     // { "Breite|Länge": [Warnungen] }
     function orteWarnungenAbfragen() {
+        const onr = ++orteWarnAbfrageNr
         let merk = {}
         try {
             merk = JSON.parse(Plasmoid.configuration.warnAreas || "{}") || {}
@@ -754,7 +812,7 @@ PlasmoidItem {
                 const neu = Object.assign({}, orteWarnungen)
                 neu[schl] = liste
                 orteWarnungen = neu
-            }, () => orte.some(x => x.lat + "|" + x.lon === schl))
+            }, () => !zerstoert && onr === orteWarnAbfrageNr && orte.some(x => x.lat + "|" + x.lon === schl))
         }
     }
     // Je anderer Ort mit Warnungen: { ort, liste } (eingeschaltete Warnarten, noch gültig, stärkste zuerst)
@@ -765,6 +823,7 @@ PlasmoidItem {
         .sort((a, b) => b.liste[0].stufe - a.liste[0].stufe)
 
     function ortZeigen(o) {
+        standortNr++
         Plasmoid.configuration.autoActive = false
         ortSetzen(o.name, o.lat, o.lon)
     }
@@ -783,7 +842,7 @@ PlasmoidItem {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
             fristAus()
-            if (nr !== abfrageNr || sk !== schluesselJetzt())
+            if (zerstoert || nr !== abfrageNr || sk !== schluesselJetzt())
                 return
             if (xhr.status === 304 && gecacht) {
                 metnoMerken(url, xhr, gecacht.antwort)
@@ -992,7 +1051,7 @@ PlasmoidItem {
                 if (xhr.readyState !== XMLHttpRequest.DONE)
                     return
                 fristAus()
-                if (nr !== abfrageNr || abgebrochen || sk !== schluesselJetzt())
+                if (zerstoert || nr !== abfrageNr || abgebrochen || sk !== schluesselJetzt())
                     return
                 if (xhr.status === 304 && gecacht) {
                     metnoMerken(url, xhr, gecacht.antwort)
@@ -1002,8 +1061,9 @@ PlasmoidItem {
                         antworten[i] = null
                     } else {
                         abgebrochen = true
-                        // Ein falscher Schlüssel wird durch Wiederholen nicht richtig
-                        root.fehlgeschlagen(A.fehlerText(a, xhr.status, xhr.responseText, root.sprache), xhr.status !== 401 && xhr.status !== 403)
+                        // Permanente Konfigurations-/API-Fehler (400/401/403/404) und Rate-Limit (429) nicht im Minutentakt wiederholen
+                        root.fehlgeschlagen(A.fehlerText(a, xhr.status, xhr.responseText, root.sprache),
+                                            xhr.status !== 400 && xhr.status !== 401 && xhr.status !== 403 && xhr.status !== 404 && xhr.status !== 429)
                         return
                     }
                 } else {
@@ -1070,8 +1130,16 @@ PlasmoidItem {
             lo = Math.min(lo, t.min)
             hi = Math.max(hi, t.max)
         }
-        bereichMin = isFinite(lo) ? lo : 0
-        bereichMax = hi > lo ? hi : bereichMin + 1
+        const neuMin = isFinite(lo) ? lo : 0
+        const neuMax = hi > lo ? hi : neuMin + 1
+        // Reihenfolge so wählen, dass bereichMin und bereichMax nie vorübergehend gleich sind (Division durch 0)
+        if (neuMin >= bereichMax) {
+            bereichMax = neuMax
+            bereichMin = neuMin
+        } else {
+            bereichMin = neuMin
+            bereichMax = neuMax
+        }
         tage = d.tage
 
         stand = zeitpunkt || new Date()
@@ -1138,27 +1206,44 @@ PlasmoidItem {
     // ist und nicht spricht
     property bool stimmeOffen: true
     property bool stimmeReconnectVersucht: false
+    property bool sprecherNeuGeplant: false
     property bool vorlesenAusstehend: false
+    // Gibt true zurück, wenn ein Neuaufbau über Qt.callLater(sprecherNeu) geplant wurde
     function stimmeEinstellen() {
         if (!sprecher || !stimmeOffen)
-            return
+            return false
         if (sprecher.gestoert) {
             if (!stimmeReconnectVersucht) {
                 stimmeReconnectVersucht = true
+                sprecherNeuGeplant = true
                 Qt.callLater(sprecherNeu)
+                return true
             }
-            return
+            // Auch nach Reconnect gestört: ausstehende Ansagen leeren (kein Deadlock für warnAnsageEinreihen)
+            stoppPruefen.stop()
+            ansageAktiv = false
+            vorlesenAusstehend = false
+            ausstehend = ""
+            ansageSchlange = []
+            return false
         }
         if (!sprecher.bereit)
-            return
+            return false
         stimmeOffen = false
         const wunsch = Plasmoid.configuration.speechVoice
         const liste = V.stimmeSetzen(sprecher, sprache, Qt.locale().name, wunsch)
-        // Wurde eben eine neue Stimme über die Einstellungen installiert, speech-dispatcher neu verbinden
-        if (wunsch && !liste.some(v => v.name === wunsch) && !stimmeReconnectVersucht) {
-            stimmeReconnectVersucht = true
-            Qt.callLater(sprecherNeu)
+        // Wurde eben eine neue Stimme über die Einstellungen installiert, speech-dispatcher einmalig neu verbinden
+        if (wunsch && !liste.some(v => v.name === wunsch)) {
+            if (!stimmeReconnectVersucht) {
+                stimmeReconnectVersucht = true
+                sprecherNeuGeplant = true
+                Qt.callLater(sprecherNeu)
+                return true
+            }
+            return false
         }
+        stimmeReconnectVersucht = false
+        return false
     }
     function stimmeNeu() {
         stimmeOffen = true
@@ -1184,15 +1269,20 @@ PlasmoidItem {
             console.info("Tux-Wetter: Vorlesen nicht möglich (QtTextToSpeech nicht installiert?):", e)
             return
         }
-        sprecher.rate = Qt.binding(() => Math.max(-1, Math.min(1, Plasmoid.configuration.speechRate / 100)))
-        sprecher.volume = Qt.binding(() => Math.max(0.1, Math.min(1, Plasmoid.configuration.speechVolume / 100)))
+        const s = sprecher
+        s.rate = Qt.binding(() => Math.max(-1, Math.min(1, Plasmoid.configuration.speechRate / 100)))
+        s.volume = Qt.binding(() => Math.max(0.1, Math.min(1, Plasmoid.configuration.speechVolume / 100)))
         // Erst nach der Zustandsmeldung reagieren: Die Stimmenwahl ändert den Zustand selbst wieder
-        // (sonst Bindungsschleife für „bereit“)
-        sprecher.bereitChanged.connect(() => Qt.callLater(sprecherBereit))
-        sprecher.gestoertChanged.connect(function () {
-            if (sprecher && sprecher.gestoert) {
+        // (sonst Bindungsschleife für „bereit“); veraltete Instanzen nach sprecherNeu() ignorieren
+        s.bereitChanged.connect(() => { if (sprecher === s) Qt.callLater(sprecherBereit) })
+        s.gestoertChanged.connect(function () {
+            if (sprecher === s && s.gestoert) {
+                stoppPruefen.stop()
                 ansageAktiv = false
-                console.warn("Tux-Wetter: Sprachausgabe gestört:", sprecher.errorString())
+                vorlesenAusstehend = false
+                ausstehend = ""
+                ansageSchlange = []
+                console.warn("Tux-Wetter: Sprachausgabe gestört:", s.errorString())
             }
         })
         sprecherBereit()
@@ -1205,12 +1295,13 @@ PlasmoidItem {
         onTriggered: if (!root.liestVor) root.ansageAktiv = false
     }
     function sprecherBereit() {
-        if (sprachAusgabeAus)
+        if (sprachAusgabeAus || sprecherNeuGeplant)
             return
-        stimmeEinstellen()
+        if (stimmeEinstellen())
+            return
         if (!sprecher || !sprecher.bereit)
             return
-        stimmeReconnectVersucht = false
+        stoppPruefen.stop()
         if (vorlesenAusstehend) {
             vorlesenAusstehend = false
             vorlesenJetzt()
@@ -1236,7 +1327,9 @@ PlasmoidItem {
     }
     // Sprachausgabe neu aufbauen, z. B. nach einem Neustart von speech-dispatcher (Verbindung weg)
     function sprecherNeu() {
+        sprecherNeuGeplant = false
         console.warn("Tux-Wetter: Sprachausgabe wird neu verbunden")
+        stoppPruefen.stop()
         if (sprecher)
             sprecher.destroy()
         sprecher = null
@@ -1248,11 +1341,15 @@ PlasmoidItem {
     function sprechen(text) {
         if (!sprecher || sprachAusgabeAus)
             return
+        stoppPruefen.stop()
         if (sprecher.gestoert) {
             ausstehend = text
             return sprecherNeu()
         }
-        stimmeEinstellen()
+        if (stimmeEinstellen()) {
+            ausstehend = text
+            return
+        }
         if (sprecher.gestoert) {
             ausstehend = text
             return sprecherNeu()
@@ -1304,7 +1401,10 @@ PlasmoidItem {
     function vorlesenJetzt() {
         if (!sprecher || sprachAusgabeAus)
             return
-        stimmeEinstellen()
+        if (stimmeEinstellen()) {
+            vorlesenAusstehend = true
+            return
+        }
         // Mit Begrüssung: „Hallo, ich bin Ramona. Dein Wetter für heute: Luzern, …“ (ohne Daten nur die Vorstellung)
         const d = vorleseDaten()
         d.gruss = Plasmoid.configuration.speakGreeting && geladen
@@ -1320,6 +1420,7 @@ PlasmoidItem {
             return
         if (liestVor)
             return vorlesenStoppen()
+        stoppPruefen.stop()
         ausstehend = ""
         ansageSchlange = []
         // Nach einem Neustart von speech-dispatcher erst neu verbinden, damit die Begrüssung den richtigen Namen nennt
@@ -1367,11 +1468,13 @@ PlasmoidItem {
         const stand = k.notifications ? faellig.map(w => [w.typ, w.stufe, w.von, w.bis, w.quelle].join(",")).join(";") : ""
         if (meldeStand[ort] === stand)
             return
-        meldeStand[ort] = stand
-        if (!k.notifications || !faellig.length)
+        if (!k.notifications || !faellig.length) {
+            meldeStand[ort] = stand
             return
+        }
         const jetztMs = Date.now()
-        const ansagen = []   // neu gemeldete Warnungen, die vorgelesen werden
+        const zuMelden = []   // erst nach erfolgreichem DB-Commit versenden (kein Spam bei SQLITE_FULL)
+        const ansagen = []
         try {
             db().transaction(function (tx) {
                 tx.executeSql("CREATE TABLE IF NOT EXISTS meldungen (ort TEXT, typ TEXT, stufe INTEGER, bis REAL, PRIMARY KEY (ort, typ))")
@@ -1381,12 +1484,7 @@ PlasmoidItem {
                     const r = tx.executeSql("SELECT stufe, bis FROM meldungen WHERE ort = ? AND typ = ?", [ort, typ])
                     const alt = r.rows.length ? r.rows.item(0) : null
                     if (!alt || alt.bis < jetztMs || w.stufe > alt.stufe) {
-                        const n = meldungVorlage.createObject(root, { title: Wa.meldungTitel(w, sprache),
-                                                                    text: name + ": "
-                                                                          + Wa.meldungText(w, jetztMs, sprache),
-                                                                    urgency: w.stufe >= 3 ? Notification.HighUrgency : Notification.NormalUrgency })
-                        if (n)
-                            n.sendEvent()
+                        zuMelden.push(w)
                         ansagen.push(V.warnText(w, jetztMs, sprache))
                         tx.executeSql("INSERT OR REPLACE INTO meldungen VALUES (?, ?, ?, ?)", [ort, typ, w.stufe, w.bis])
                     } else if (w.bis > alt.bis) {
@@ -1395,8 +1493,19 @@ PlasmoidItem {
                     }
                 }
             })
+            meldeStand[ort] = stand
         } catch (e) {
             console.warn("Tux-Wetter: Benachrichtigung nicht möglich:", e)
+            return
+        }
+        const sicherName = T.ohneHtml(name)
+        for (const w of zuMelden) {
+            const n = meldungVorlage.createObject(root, { title: Wa.meldungTitel(w, sprache),
+                                                        text: sicherName + ": "
+                                                              + Wa.meldungText(w, jetztMs, sprache),
+                                                        urgency: w.stufe >= 3 ? Notification.HighUrgency : Notification.NormalUrgency })
+            if (n)
+                n.sendEvent()
         }
         // Auf Wunsch die neuen Warnungen auch ansagen (mehrere Warnungen nacheinander, ohne laufendes Vorlesen abzubrechen)
         if (ansagen.length && !k.speechDisabled && k.speakWarnings && sprecher)
@@ -1419,11 +1528,13 @@ PlasmoidItem {
     }
 
     // Nach einem Fehler (z.B. Netz beim Start noch nicht da) rasch erneut versuchen:
-    // nach 3, 6, 12, 24 und 48 Sekunden, danach jede Minute
+    // nach 3, 6, 12, 24, 48 und 60 Sekunden; danach übernimmt der reguläre Intervall-Timer
     Timer {
         id: wiederholen
         interval: Math.min(60000, 3000 * Math.pow(2, root.fehlversuche))
         onTriggered: {
+            if (root.fehlversuche >= 6)
+                return
             root.fehlversuche++
             root.aktualisieren(true)
         }
@@ -1433,7 +1544,15 @@ PlasmoidItem {
         interval: 30000
         running: root.geladen
         repeat: true
-        onTriggered: root.jetzt = Date.now()
+        onTriggered: {
+            const jetztMs = Date.now()
+            root.jetzt = jetztMs
+            // Nach Suspend/Resume pausiert der Haupt-Timer: überfällige Daten sofort nachladen
+            if (root.stand && !isNaN(root.stand.getTime())
+                && jetztMs - root.stand.getTime() > root.intervallMinuten * 60000 + 60000
+                && !wiederholen.running && !ortGeaendert.running)
+                root.aktualisieren()
+        }
     }
 
     Timer {
@@ -1447,7 +1566,12 @@ PlasmoidItem {
         repeat: true
         // Ohne Daten ist kein Wettersymbol zu sehen
         running: Plasmoid.configuration.animations && root.geladen
-        onTriggered: root.animationsZeit = (Date.now() - root.animationsStart) / 1000
+        onTriggered: {
+            const jetztMs = Date.now()
+            const dt = jetztMs - root._letzterTakt
+            root._letzterTakt = jetztMs
+            root.animationsZeit += (dt > 0 && dt < 1000) ? dt / 1000 : 0.04
+        }
     }
 
     // Anbieter, Modell oder Ort geändert: nicht weiter Daten oder Fehler der alten Einstellung zeigen
@@ -1481,22 +1605,24 @@ PlasmoidItem {
         fehlversuche = 0
         ortGeaendert.restart()
     }
-    // Warnungen ein- oder ausgeschaltet oder Sprache geändert: amtliche Warnungen für den aktuellen Ort
-    // und die übrigen Orte der Ortsliste gleich neu holen bzw. verwerfen
+    // Amtliche Warndienste geändert oder Sprache gewechselt: entprellt neu holen
+    Timer {
+        id: warnNeuZeit
+        interval: 150
+        onTriggered: {
+            if (!root.bereit || root.zerstoert)
+                return
+            root.amtlichAbfragen(root.abfrageNr, root.schluesselJetzt())
+            root.orteWarnungenAbfragen()
+        }
+    }
     function warnungenNeu() {
         if (!bereit)
             return
-        amtlichAbfragen(abfrageNr, schluesselJetzt())
-        orteWarnungenAbfragen()
+        warnNeuZeit.restart()
     }
     Connections {
         target: Plasmoid.configuration
-        function onWindWarningChanged() { root.warnungenNeu() }
-        function onThunderWarningChanged() { root.warnungenNeu() }
-        function onRainWarningChanged() { root.warnungenNeu() }
-        function onSnowWarningChanged() { root.warnungenNeu() }
-        function onIceWarningChanged() { root.warnungenNeu() }
-        function onHeatWarningChanged() { root.warnungenNeu() }
         function onMeteoSwissWarningsChanged() { root.warnungenNeu() }
         function onGeoSphereWarningsChanged() { root.warnungenNeu() }
         function onDwdWarningsChanged() { root.warnungenNeu() }
@@ -1510,10 +1636,15 @@ PlasmoidItem {
         function onSpeechDisabledChanged() {
             if (!root.bereit)
                 return
-            if (Plasmoid.configuration.speechDisabled)
+            if (Plasmoid.configuration.speechDisabled) {
                 root.vorlesenStoppen()
-            else if (!root.sprecher)
+                if (root.sprecher) {
+                    root.sprecher.destroy()
+                    root.sprecher = null
+                }
+            } else if (!root.sprecher) {
                 root.sprecherAnlegen()
+            }
         }
         // Andere Stimme gewählt
         function onSpeechVoiceChanged() {
@@ -1532,8 +1663,9 @@ PlasmoidItem {
     function standortGeaendert() {
         if (!bereit)
             return
+        standortNr++
         standortZeit = 0
-        if (standortAn && Plasmoid.configuration.autoActive)
+        if ((standortAn && Plasmoid.configuration.autoActive) || !geladen)
             ortGeaendert.restart()
     }
     Component.onCompleted: {
@@ -1545,6 +1677,11 @@ PlasmoidItem {
         sicherungPruefen()
     }
     Component.onDestruction: {
+        zerstoert = true
+        abfrageNr++
+        warnAbfrageNr++
+        orteWarnAbfrageNr++
+        standortNr++
         updateAbbrechen()
         const offen = aktiveXhrs.slice()
         aktiveXhrs = []
@@ -1555,8 +1692,11 @@ PlasmoidItem {
     }
 
     compactRepresentation: MouseArea {
-        Layout.minimumWidth: zeile.implicitWidth
-        Layout.preferredWidth: zeile.implicitWidth
+        readonly property bool vertikal: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+        Layout.minimumWidth: vertikal ? Kirigami.Units.iconSizes.small : zeile.implicitWidth
+        Layout.preferredWidth: vertikal ? -1 : zeile.implicitWidth
+        Layout.minimumHeight: Kirigami.Units.iconSizes.small
+        Layout.preferredHeight: vertikal ? zeile.implicitHeight : -1
         onClicked: root.expanded = !root.expanded
 
         // Für Bildschirmleser (Orca): Ort, Wetterlage, Temperatur und Warnungen
@@ -1569,15 +1709,19 @@ PlasmoidItem {
             : (root.fehler || root.t("Lade Wetterdaten …"))
         Accessible.onPressAction: root.expanded = !root.expanded
 
-        RowLayout {
+        GridLayout {
             id: zeile
             anchors.fill: parent
-            spacing: Kirigami.Units.smallSpacing
+            columns: parent.vertikal ? 1 : 2
+            rowSpacing: 2
+            columnSpacing: Kirigami.Units.smallSpacing
 
             WetterSymbol {
                 id: leistenSymbol
-                Layout.fillHeight: true
-                Layout.preferredWidth: height
+                Layout.fillHeight: !zeile.parent.vertikal
+                Layout.fillWidth: zeile.parent.vertikal
+                Layout.preferredWidth: zeile.parent.vertikal ? -1 : height
+                Layout.preferredHeight: zeile.parent.vertikal ? width : -1
                 code: root.code
                 tag: root.tag
                 zeit: root.animationsZeit
@@ -1639,9 +1783,12 @@ PlasmoidItem {
             Text {
                 // Steht schon in der Beschreibung für Bildschirmleser (siehe oben)
                 Accessible.ignored: true
+                Layout.alignment: Qt.AlignCenter
                 text: root.geladen ? root.grad(root.anzeigeTemp) + "°" : "–"
                 color: Kirigami.Theme.textColor
-                font.pixelSize: Math.max(12, parent.height * 0.5)
+                font.pixelSize: zeile.parent.vertikal
+                    ? Math.max(10, Math.min(16, Math.round(zeile.width * 0.34)))
+                    : Math.max(12, Math.round(zeile.height * 0.5))
             }
         }
     }

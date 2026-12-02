@@ -150,7 +150,8 @@ function polygonPunkte(text) {
 }
 
 function parameter(info, name) {
-    const p = (info.parameter || []).find(x => x.valueName === name)
+    const liste = Array.isArray(info.parameter) ? info.parameter : (info.parameter && typeof info.parameter === "object" ? [info.parameter] : [])
+    const p = liste.find(x => x && x.valueName === name)
     return p ? String(p.value) : ""
 }
 
@@ -167,9 +168,10 @@ function ausMeteoAlarm(antwort, jetztMs, b, l, sp) {
     }
     const liste = [], gesehen = {}
     for (const a of meldungen) {
-        if (a.msgType === "Cancel" || ersetzt[a.identifier] || !a.info || !a.info.length)
+        if (a.msgType === "Cancel" || ersetzt[a.identifier] || !a.info)
             continue
-        const infos = Array.isArray(a.info) ? a.info.filter(i => i && typeof i === "object") : []
+        const infos = (Array.isArray(a.info) ? a.info : (typeof a.info === "object" ? [a.info] : []))
+            .filter(i => i && typeof i === "object")
         const info = infos.find(i => String(i.language).toLowerCase().indexOf(sp === "en" ? "en" : "de") === 0) || infos[0]
         if (!info)
             continue
@@ -178,7 +180,7 @@ function ausMeteoAlarm(antwort, jetztMs, b, l, sp) {
         if (!typ || !(stufeMa >= 2))
             continue
         const titel = String(info.event || info.headline || "")
-        if (typ === "schnee" && /glätte|glatt|frost|eis|ice|slippery/i.test(titel))
+        if (typ === "schnee" && /(?:glätte|glatt|frost|\beis\b|glatteis|eisregen|eiskalt|\bice\b|slippery)/i.test(titel))
             typ = "glaette"
         const von = Date.parse(info.onset || info.effective || a.sent), bis = Date.parse(info.expires || "") || von + 24 * 3600000
         if (isNaN(von) || !bald(von, bis, jetztMs))
@@ -213,6 +215,8 @@ function ausGeoSphere(antwort, jetztMs) {
     const liste = []
     const warnungen = (antwort && antwort.properties && antwort.properties.warnings) || []
     for (const f of warnungen) {
+        if (!f || typeof f !== "object")
+            continue
         const p = f.properties || f
         const roh = p.rawinfo || {}
         const art = GEOSPHERE_ART[Number(p.warntypid || roh.wtype)]
@@ -222,8 +226,12 @@ function ausGeoSphere(antwort, jetztMs) {
         const von = ms(roh.start), bis = ms(roh.end)
         if (!von || !bis || isNaN(von) || isNaN(bis) || !bald(von, bis, jetztMs))
             continue
-        const stufe = Math.max(1, Math.min(3, Number(p.warnstufeid || roh.wlevel) || 1))
-        const zahlen = (String(p.text || "").match(/\d+(?=\s*km\/h)/g) || []).map(Number)
+        const stufeRoh = Number(p.warnstufeid || roh.wlevel)
+        if (!stufeRoh || stufeRoh < 1)
+            continue
+        const stufe = Math.min(3, stufeRoh)
+        const zahlen = (art[0] === "wind" || art[0] === "gewitter")
+            ? (String(p.text || "").match(/\d+(?=\s*km\/h)/g) || []).map(Number) : []
         liste.push({ typ: art[0], stufe: stufe, titel: art[1], kmh: zahlen.length ? Math.max(...zahlen) : 0,
                      von: von, bis: bis, quelle: "GeoSphere", amtlich: true, info: T.ohneHtml(p.text || "") })
     }

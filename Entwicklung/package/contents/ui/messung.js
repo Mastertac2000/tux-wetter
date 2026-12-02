@@ -52,7 +52,8 @@ function lesbar(name) {
 }
 
 function hoeheOk(stationHoehe, hoehe) {
-    return hoehe === null || hoehe === undefined || isNaN(stationHoehe) || Math.abs(stationHoehe - hoehe) <= MAX_HOEHE
+    return hoehe === null || hoehe === undefined || stationHoehe === null || stationHoehe === undefined
+           || isNaN(stationHoehe) || Math.abs(stationHoehe - hoehe) <= MAX_HOEHE
 }
 
 function ausMeteoSchweiz(d, breite, laenge, hoehe, jetztMs) {
@@ -60,11 +61,11 @@ function ausMeteoSchweiz(d, breite, laenge, hoehe, jetztMs) {
     let beste = null
     for (const f of (d && d.features) || []) {
         const p = f.properties || {}, c = f.geometry && f.geometry.coordinates
-        if (!c || p.value === null || p.value === undefined || isNaN(p.value))
+        if (!c || p.value === null || p.value === undefined || String(p.value).trim() === "" || isNaN(p.value))
             continue
         const km = Math.hypot(c[0] - e, c[1] - n) / 1000
         const zeit = Date.parse(p.reference_ts)
-        if (km > MAX_KM || !hoeheOk(parseFloat(p.altitude), hoehe) || !(jetztMs - zeit <= MAX_ALTER))
+        if (!(km <= MAX_KM) || !hoeheOk(parseFloat(p.altitude), hoehe) || !(jetztMs - zeit <= MAX_ALTER))
             continue
         if (!beste || km < beste.km)
             beste = { temp: +p.value, station: String(p.station_name || "").replace(/</g, "‹").replace(/>/g, "›"),
@@ -108,11 +109,13 @@ function ausBrightSky(d, hoehe, jetztMs) {
     if (!w || w.temperature === null || w.temperature === undefined)
         return null
     const quellen = Array.isArray(d.sources) ? d.sources.filter(x => x && typeof x === "object") : []
-    const s = quellen.find(x => x.id === w.source_id) || quellen[0] || {}
+    const quellId = (w.fallback_source_ids && w.fallback_source_ids.temperature) || w.source_id
+    const s = quellen.find(x => x.id === quellId) || quellen[0]
     const zeit = Date.parse(w.timestamp)
-    if (!hoeheOk(s.height, hoehe) || !(jetztMs - zeit <= MAX_ALTER) || (s.distance || 0) > MAX_KM * 1000)
+    if (!s || typeof s.distance !== "number" || !isFinite(s.distance)
+        || !hoeheOk(s.height, hoehe) || !(jetztMs - zeit <= MAX_ALTER) || s.distance > MAX_KM * 1000)
         return null
-    return { temp: w.temperature, station: lesbar(s.station_name), km: (s.distance || 0) / 1000, zeit: zeit, quelle: "DWD" }
+    return { temp: w.temperature, station: lesbar(s.station_name), km: s.distance / 1000, zeit: zeit, quelle: "DWD" }
 }
 
 // ── Österreich: zuerst die Stationsliste (einmal je Sitzung), dann die Werte der nächsten Stationen ──

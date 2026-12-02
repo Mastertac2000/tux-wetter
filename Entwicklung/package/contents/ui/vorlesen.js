@@ -72,7 +72,8 @@ function text(d, sp) {
     else
         saetze.push(T.t(sp, "Keine Warnungen"))
     for (const x of d.andere || [])
-        saetze.push(T.t(sp, "Für %1", x.ort.name) + ": " + warnText(x.liste[0], d.jetzt, sp))
+        if (x && x.liste && x.liste.length)
+            saetze.push(T.t(sp, "Für %1", x.ort.name) + ": " + warnText(x.liste[0], d.jetzt, sp))
 
     const tage = (d.tage || []).slice(0, 3)
     if (tage.length) {
@@ -91,19 +92,23 @@ function text(d, sp) {
 // nur die Länder der Sprache sp ausprobieren, für die es Stimmen gibt (das Land des Systems und die
 // üblichen zuerst). systemOrt: Name der Systemsprache, z. B. "de_CH". Nur aufrufen, wenn tts nicht spricht.
 function stimmen(tts, sp, systemOrt) {
-    const verfuegbar = tts.availableLocales().map(l => String(l.name)).filter(n => n.substring(0, 2) === sp)
+    const alleOrte = tts.availableLocales().map(l => String(l.name))
+    const verfuegbar = alleOrte.filter(n => n.substring(0, 2) === sp)
     const bevorzugt = [String(systemOrt)].concat(sp === "en" ? ["en_GB", "en_US"] : ["de_DE", "de_AT", "de_CH"])
     const orte = bevorzugt.filter((o, i) => verfuegbar.indexOf(o) >= 0 && bevorzugt.indexOf(o) === i)
                  .concat(verfuegbar.filter(o => bevorzugt.indexOf(o) < 0))
+    const vorherLocale = tts.locale
     const liste = [], namen = {}
     for (const o of orte) {
         tts.locale = Qt.locale(o)
         for (const v of tts.availableVoices())
-            if (String(v.locale.name).substring(0, 2) === sp && !namen[v.name]) {
+            if (v && v.locale && String(v.locale.name).substring(0, 2) === sp && !namen[v.name]) {
                 namen[v.name] = true
                 liste.push(v)
             }
     }
+    if (orte.length && vorherLocale && alleOrte.indexOf(String(vorherLocale.name)) >= 0)
+        tts.locale = vorherLocale
     return liste
 }
 
@@ -164,8 +169,8 @@ const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 function sprechbar(s, sp) {
     const en = sp === "en"
     s = String(s)
-        // Zeitspannen „14:00–20:00“ und Zahlenbereiche „4–8“ (normale Gedankenstriche als Sprechpause)
-        .replace(/(\d)\s*[–—]\s*(\d)/g, en ? "$1 to $2" : "$1 bis $2")
+        // Zeitspannen „14:00–20:00“, „heute 22:00–morgen 06:00“ und Zahlenbereiche „4–8“
+        .replace(/(\d)\s*[–—]\s*(\d|morgen\b|tomorrow\b|heute\b|today\b)/gi, (m, a, b) => a + (en ? " to " : " bis ") + b)
         .replace(/\s*[–—]\s*/g, ", ")
         .replace(/km\/h/g, en ? "kilometres per hour" : "Kilometer pro Stunde")
         .replace(/(\d)\s*°\s*C\b/g, en ? "$1 degrees Celsius" : "$1 Grad Celsius")
@@ -175,11 +180,16 @@ function sprechbar(s, sp) {
         .replace(/(\d)\s*mm\b/g, en ? "$1 millimetres" : "$1 Millimeter")
         .replace(/(\d)\s*cm\b/g, en ? "$1 centimetres" : "$1 Zentimeter")
         .replace(/\s*·\s*/g, ", ")
-        .replace(/\s*\n+\s*/g, ". ")
+        .replace(/\s*[\r\n]+\s*/g, ". ")
     if (!en) {
-        // „27.10.“ → „27. Oktober“, „14:00“ → „14 Uhr“, „14:15“ → „14 Uhr 15“ (nicht bei „14:00:00“)
-        s = s.replace(/\b(\d{1,2})\.(\d{1,2})\./g, (m, t, mo) => +mo >= 1 && +mo <= 12 ? +t + ". " + MONATE[mo - 1] : m)
-             .replace(/(^|[^:\d])(\d{1,2}):(\d{2})(?![:\d])/g, (m, pre, h, mi) => pre + (+h + " Uhr" + (+mi ? " " + +mi : "")))
+        // „27.10.“ → „27. Oktober“, „27.10.2026“ → „27. Oktober 2026“, „14:00“ → „14 Uhr“
+        s = s.replace(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})?(?!\d)/g, (m, t, mo, j) => {
+                 if (+t < 1 || +t > 31 || +mo < 1 || +mo > 12)
+                     return m
+                 return +t + ". " + MONATE[mo - 1] + (j ? " " + j : "")
+             })
+             .replace(/(^|[^:\d])(\d{1,2}):(\d{2})(?![:\d])/g, (m, pre, h, mi) =>
+                 +h <= 24 && +mi <= 59 ? pre + (+h + " Uhr" + (+mi ? " " + +mi : "")) : m)
     }
     // Zeichen, mit denen eine Shell etwas anfangen könnte, nie an die Sprachausgabe geben (Texte von
     // Wetterdiensten und Ortsnamen kommen von aussen; speech-dispatcher reicht sie an einen Shell-Befehl weiter).
@@ -188,5 +198,5 @@ function sprechbar(s, sp) {
          .replace(/[;()]/g, ", ")
          .replace(/[$`\\"|<>&{}\[\]*?~#!]/g, " ")
     // Doppelte Satzzeichen und überflüssige Leerzeichen aus zusammengesetzten Texten
-    return s.replace(/\s+,/g, ",").replace(/,\s*,+/g, ",").replace(/\.\s*\./g, ".").replace(/,\s*\./g, ".").replace(/,\s*:/g, ":").replace(/\s{2,}/g, " ").trim()
+    return s.replace(/\s+,/g, ",").replace(/,\s*,+/g, ",").replace(/\.(\s*\.)+/g, ".").replace(/,\s*\./g, ".").replace(/,\s*:/g, ":").replace(/\s{2,}/g, " ").trim()
 }

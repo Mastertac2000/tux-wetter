@@ -1,4 +1,4 @@
-# Tux-Wetter V1.8 (KDE-Version) – Ausführliche Anleitung
+# Tux-Wetter V1.9 (KDE-Version) – Ausführliche Anleitung
 
 Erstellt 2026 von R. Bruns · Lizenz GPL-3.0-or-later
 
@@ -19,7 +19,15 @@ Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
 
 <a id="neu"></a>
 
-## Neu in Version 1.8
+## Neu in Version 1.9
+
+**Verbessert & Gehärtet**
+
+- **Sprachausgabe & `speech-dispatcher`:** Behebt eine mögliche Reconnect-Endlosschleife bei fehlender Wunschstimme, schließt `TextToSpeech`-Verbindungen sauber bei deaktivierter Sprachausgabe und setzt bei neu angelegter `speechd.conf` automatisch `LogLevel 1`, damit `/run/user` nicht vollläuft.
+- **Sicherheit & Datenschutz:** Automatische SQLite-Sicherungen speichern keine Klartext-API-Schlüssel mehr (Altbestände werden bereinigt); der Datei-Export nutzt ein eigenes Hilfsskript (`sichern.py`) mit atomarem Schreiben und `0600`-Rechten, ohne Geheimnisse in `/proc/<pid>/cmdline` zu übergeben.
+- **Stabilität & Datenqualität:** In-Flight-Bündelung für MeteoAlarm (vermeidet Mehrfach-Downloads bei mehreren Schweizer Orten), Retry-Limit gegen Request-Stürme, automatisches Nachladen nach Suspend/Resume, vertikales Leisten-Layout ohne Binding-Loop sowie zahlreiche Bugfixes in den Anbieter-, Messstations-, Warnungs- und Vorlese-Modulen.
+
+### Zuvor in Version 1.8
 
 **Neu**
 
@@ -64,7 +72,7 @@ Temperatur und vielen Zusatzinfos. Es spricht Deutsch und Englisch.
 
 ## Inhalt
 
-[Neu in Version 1.8](#neu)
+[Neu in Version 1.9](#neu)
 
 **Teil 1 · Loslegen**
 
@@ -190,7 +198,7 @@ Plasma-Einstellungen; Widgets, Position und Einstellungen bleiben.
 
 1. Rechtsklick auf den Desktop → **Miniprogramme hinzufügen oder verwalten …**
 2. Oben **Neue Miniprogramme holen …** → **Miniprogramm aus lokaler Datei installieren …**
-3. Die Datei `Tux-Wetter_v1.8.plasmoid` auswählen.
+3. Die Datei `Tux-Wetter_v1.9.plasmoid` auswählen.
 4. In der Liste **Tux-Wetter** suchen und auf den Desktop ziehen.
 
 > **Achtung:** Dieser Weg geht nur bei der **ersten** Installation. Ist Tux-Wetter schon installiert,
@@ -199,11 +207,11 @@ Plasma-Einstellungen; Widgets, Position und Einstellungen bleiben.
 
 ### Weg B: im Terminal
 
-1. In **Dolphin** den Ordner mit `Tux-Wetter_v1.8.plasmoid` öffnen.
+1. In **Dolphin** den Ordner mit `Tux-Wetter_v1.9.plasmoid` öffnen.
 2. Rechtsklick auf eine freie Stelle → **Terminal hier öffnen**.
 3. Eingeben:
    ```bash
-   kpackagetool6 -t Plasma/Applet -i Tux-Wetter_v1.8.plasmoid
+   kpackagetool6 -t Plasma/Applet -i Tux-Wetter_v1.9.plasmoid
    systemctl --user restart plasma-plasmashell
    ```
 4. Weiter wie bei Weg A, Schritt 4.
@@ -950,7 +958,7 @@ Die Einstellungen bleiben erhalten. Am einfachsten: Doppelklick auf `Tux-Wetter-
 Version ([Kapitel 3](#k3)). Oder im Terminal im Ordner mit der neuen Datei (Weg B):
 
 ```bash
-kpackagetool6 -t Plasma/Applet -u Tux-Wetter_v1.8.plasmoid
+kpackagetool6 -t Plasma/Applet -u Tux-Wetter_v1.9.plasmoid
 systemctl --user restart plasma-plasmashell
 ```
 
@@ -1037,7 +1045,7 @@ Plasma neu laden: `systemctl --user restart plasma-plasmashell`
 
 **Beim Installieren einer neuen Version meldet Plasma „… existiert schon“.**
 Über das Menü lässt sich eine neue Version nicht einspielen. Stattdessen im Terminal
-`kpackagetool6 -t Plasma/Applet -u Tux-Wetter_v1.8.plasmoid` und danach `systemctl --user restart plasma-plasmashell`
+`kpackagetool6 -t Plasma/Applet -u Tux-Wetter_v1.9.plasmoid` und danach `systemctl --user restart plasma-plasmashell`
 ([Kapitel 15](#k15)). Das Widget nicht vom Desktop löschen.
 
 **Nach dem Löschen und neu Hinzufügen sind meine Einstellungen weg.**

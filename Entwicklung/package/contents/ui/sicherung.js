@@ -26,7 +26,7 @@ const STANDARD = {
     speechDisabled: false, speakOnShortcut: true, speakForecast: true, speakWarnings: false, speechRate: 0, speechVolume: 80, speechVoice: "", speakGreeting: true
 }
 const SCHLUESSEL = Object.keys(STANDARD)
-// API-Schlüssel: in der automatischen Sicherung immer, in einer Datei nur auf Wunsch
+// API-Schlüssel: nie in der automatischen SQLite-Sicherung, nur beim Datei-Export auf Wunsch
 const GEHEIM = ["owmApiKey", "weatherApiKey"]
 
 // Zulässige Zahlenbereiche und erlaubte Werte für Einstellungen aus externen Sicherungsdateien
@@ -77,7 +77,8 @@ function auslesen(lies, mitGeheim) {
 // Inhalt einer Sicherungsdatei; Zeichen ausserhalb von ASCII als \uXXXX, damit die Datei in jeder
 // Kodierung gleich gelesen wird
 function datei(lies, mitGeheim, jetzt) {
-    const inhalt = { format: FORMAT, version: 1, erstellt: new Date(jetzt).toISOString(), einstellungen: auslesen(lies, mitGeheim) }
+    const zeit = typeof jetzt === "number" && isFinite(jetzt) ? jetzt : Date.now()
+    const inhalt = { format: FORMAT, version: 1, erstellt: new Date(zeit).toISOString(), einstellungen: auslesen(lies, mitGeheim) }
     return JSON.stringify(inhalt, null, 2).replace(/[\u0080-\uffff]/g, c => "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4))
 }
 
@@ -119,7 +120,7 @@ function pruefen(quelle) {
                 const o = JSON.parse(v)
                 if (!Array.isArray(o))
                     continue
-                v = JSON.stringify(o.filter(x => x && x.name !== undefined && typeof x.lat === "number" && isFinite(x.lat)
+                v = JSON.stringify(o.filter(x => x && x.name !== undefined && x.name !== null && typeof x.lat === "number" && isFinite(x.lat)
                                                  && Math.abs(x.lat) <= 90 && typeof x.lon === "number" && isFinite(x.lon)
                                                  && Math.abs(x.lon) <= 180)
                                     .map(x => ({ name: ohneHtml(x.name), lat: x.lat, lon: x.lon })))
@@ -129,11 +130,34 @@ function pruefen(quelle) {
         }
         e[k] = v
     }
-    if (typeof e.latitude === "number" && Math.abs(e.latitude) > 90 || typeof e.longitude === "number" && Math.abs(e.longitude) > 180) {
+    const hatLat = typeof e.latitude === "number", hatLon = typeof e.longitude === "number"
+    if (hatLat !== hatLon || (hatLat && Math.abs(e.latitude) > 90) || (hatLon && Math.abs(e.longitude) > 180)) {
         delete e.latitude
         delete e.longitude
+        delete e.locationName
     }
     return Object.keys(e).length ? { erstellt: d.erstellt || "", einstellungen: e } : null
+}
+
+// Entfernt ggf. ältere Klartext-API-Schlüssel aus einer gespeicherten Sicherung; gibt null zurück, wenn nichts zu ändern war
+function ohneGeheim(text) {
+    try {
+        const d = JSON.parse(text)
+        if (!d || typeof d !== "object" || !d.einstellungen || typeof d.einstellungen !== "object")
+            return null
+        let geaendert = false
+        for (const k of GEHEIM) {
+            if (k in d.einstellungen) {
+                delete d.einstellungen[k]
+                geaendert = true
+            }
+        }
+        if (!geaendert)
+            return null
+        return JSON.stringify(d, null, 2).replace(/[\u0080-\uffff]/g, c => "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4))
+    } catch (e) {
+        return null
+    }
 }
 
 // Anzahl Orte in der Ortsliste einer Sicherung

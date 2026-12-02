@@ -131,7 +131,7 @@ Rectangle {{
         property string anbieter: "{os.environ.get('ANBIETER', 'openmeteo')}"
         function angebotAnnehmen() {{}}
         function angebotAblehnen() {{}}
-        property string eigeneVersion: "V1.8 (KDE-Version)"
+        property string eigeneVersion: "V1.9 (KDE-Version)"
         property var neueVersion: {'({version: "v1.9", url: "https://github.com/Mastertac2000/tux-wetter/releases/tag/v1.9", name: "Tux-Wetter V1.9", text: "**Neu:** Hinweis auf neue Versionen\\n\\n- Fehler behoben\\n- Englische Texte ergänzt"})' if os.environ.get("UPDATE") == "1" else "null"}
         property bool updateDialogOffen: {"true" if os.environ.get("UPDATE") in ("1", "fragen") else "false"}
         property string updateDialogZustand: '{"fragen" if os.environ.get("UPDATE") == "fragen" else "neu"}'

@@ -301,10 +301,14 @@ const EN = {
 }
 
 function t(sp, text) {
-    let s = sp === "en" && EN[text] !== undefined ? EN[text] : text
-    for (let i = 2; i < arguments.length; i++)
-        s = s.split("%" + (i - 1)).join(String(arguments[i]))
-    return s
+    const args = arguments
+    const s = sp === "en" && EN[text] !== undefined ? EN[text] : text
+    if (args.length <= 2)
+        return s
+    return s.replace(/%(\d+)/g, (m, nr) => {
+        const i = Number(nr) + 1
+        return i >= 2 && i < args.length ? String(args[i]) : m
+    })
 }
 
 // Text von aussen (Wetterdienst, Ortssuche, Ortung) für die Anzeige: Qt-Texte, Tooltips und

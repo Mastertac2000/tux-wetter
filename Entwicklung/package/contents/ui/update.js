@@ -9,15 +9,18 @@
 const ADRESSE = "https://api.github.com/repos/Mastertac2000/tux-wetter/releases/latest"
 const RELEASES_SEITE = "https://github.com/Mastertac2000/tux-wetter/releases"
 
-// "V1.8 (KDE-Version)" → [1, 8]; nur die erste Versionszahlengruppe auswerten
+// "V1.9 (KDE-Version)" → [1, 9]; bevorzugt Versionsangabe mit v/V-Präfix oder Punkt
 function versionZahlen(v) {
-    const m = String(v || "").match(/(\d+(?:\.\d+)*)/)
+    const s = String(v || "")
+    const m = s.match(/(?:^|[^a-zA-Z0-9])v(\d+(?:\.\d+)*)/i) || s.match(/(\d+(?:\.\d+)+)/) || s.match(/(\d+)/)
     return m ? m[1].split(".").map(Number) : []
 }
 
 // Ist Version a neuer als b?
 function versionNeuer(a, b) {
     const x = versionZahlen(a), y = versionZahlen(b)
+    if (!x.length || !y.length)
+        return false
     for (let i = 0; i < Math.max(x.length, y.length); i++) {
         const d = (x[i] || 0) - (y[i] || 0)
         if (d !== 0)
@@ -32,7 +35,7 @@ function ohneHtml(s) {
 
 function sicherUrl(rawUrl) {
     const u = String(rawUrl || "")
-    return u.indexOf("https://github.com/") === 0 ? u : RELEASES_SEITE
+    return u.indexOf("https://github.com/Mastertac2000/tux-wetter/") === 0 ? u : RELEASES_SEITE
 }
 
 // Wertet die HTTP-Antwort von GitHub aus.
@@ -40,8 +43,8 @@ function sicherUrl(rawUrl) {
 function auswerten(status, responseText, eigeneVersion) {
     if (status === 0)
         return { zustand: "fehler", release: null, fehlerCode: "netz", status: 0 }
-    if (status === 403)
-        return { zustand: "fehler", release: null, fehlerCode: "limit", status: 403 }
+    if (status === 403 || status === 429)
+        return { zustand: "fehler", release: null, fehlerCode: "limit", status: status }
     if (status === 404)
         return { zustand: "aktuell", release: null, fehlerCode: "", status: 404 }
     if (status !== 200)
@@ -60,7 +63,7 @@ function auswerten(status, responseText, eigeneVersion) {
         version: ohneHtml(String(j.tag_name)),
         url: sicherUrl(j.html_url),
         name: ohneHtml(String(j.name || j.tag_name)),
-        text: String(j.body || "").replace(/\r/g, "").substring(0, 1500)
+        text: ohneHtml(String(j.body || "").replace(/\r/g, "").substring(0, 1500))
     }
     if (versionNeuer(release.version, eigeneVersion))
         return { zustand: "neu", release: release, fehlerCode: "", status: status }

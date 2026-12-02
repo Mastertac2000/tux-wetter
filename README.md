@@ -1,4 +1,4 @@
-# Tux-Wetter V1.8 (KDE-Version)
+# Tux-Wetter V1.9 (KDE-Version)
 
 Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorschau, Wetterwarnungen und Sprachausgabe – auf Deutsch oder Englisch.
 
@@ -44,9 +44,10 @@ Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorsc
 - Frei wählbare Stimme, Tempo und Lautstärke; natürliche offline laufende Piper-Stimmen (*Thorsten* & *Kerstin* für Deutsch, *Cori* & *Joe* für Englisch) lassen sich direkt in den Widget-Einstellungen unter *Vorlesen → Natürliche Stimmen* per Klick installieren und entfernen (alternativ auch über `Tux-Wetter-Stimme-installieren.sh`)
 - Beschreibungen für Bildschirmleser (z. B. Orca) für Karte, Leiste, Warnungen, Tage und Ortswechsel
 
-**Zuverlässig im Hintergrund**
-- Sofort Werte nach dem Anmelden (aus dem Zwischenspeicher), automatische Wiederholungsversuche ohne Netz
-- Einstellungen werden gesichert und einem neu hinzugefügten Widget zum Übernehmen angeboten
+**Zuverlässig im Hintergrund & intensiv geprüft (V1.9)**
+- **Sehr gründliche Programmprüfung & intensives Bugfixing:** Vollständige Tiefenprüfung aller QML-, JavaScript- und Shell-Module auf Randfälle, Timing-Probleme und Langzeitstabilität – abgesichert durch einen eigenen automatisierten Testparcours
+- Sofort Werte nach dem Anmelden (aus dem Zwischenspeicher), automatisches Nachladen nach Suspend/Resume, gebündelte Warnabfragen (MeteoAlarm) und begrenzte Wiederholungsversuche ohne Request-Stürme
+- Gehärtete Sicherungen: automatische SQLite-Sicherungen ohne Klartext-API-Schlüssel, atomarer Datei-Export über `sichern.py` (`0600`) ohne Geheimnisse in Prozess-Argumenten sowie Schutz vor überlaufenden `speech-dispatcher`-Logs
 - Deutsch oder Englisch (automatisch nach Systemsprache oder fest); manuelle Update-Suche über ein beim Start in der Wetterkarte eingeblendetes Fenster oder in den Einstellungen (keine automatische Hintergrund-Suche)
 
 ## Installation

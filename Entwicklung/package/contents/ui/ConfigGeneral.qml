@@ -212,18 +212,25 @@ KCM.SimpleKCM {
     }
     Component.onCompleted: {
         autoSicherungenLesen()
-        probeAnlegen()
+        if (!cfg_speechDisabled)
+            probeAnlegen()
         stimmeStatusPruefen()
     }
     Component.onDestruction: {
         updateAbbrechen()
+        suchAbbrechen()
+        probeNeuZeit.stop()
+        probeRetryZeit.stop()
+        for (const q in befehlFertig)
+            shell.disconnectSource(q)
+        befehlFertig = ({})
         if (probe && probeSpricht)
             probe.stop()
     }
 
     // ── Manuelle Update-Prüfung gegen GitHub (keine automatische Suche) ──
     readonly property string eigeneVersion: (typeof plasmoid !== "undefined" && plasmoid && plasmoid.metaData && plasmoid.metaData.version)
-                                            ? String(plasmoid.metaData.version) : "V1.8 (KDE-Version)"
+                                            ? String(plasmoid.metaData.version) : "V1.9 (KDE-Version)"
     property bool updateLaeuft: false
     property string updateMeldung: ""
     property int updateMeldungArt: Kirigami.MessageType.Information
@@ -355,6 +362,7 @@ KCM.SimpleKCM {
                 stimmeStatusLesen(aus)
                 if (eintrag.sp === uiSprache)
                     cfg_speechVoice = eintrag.id
+                probeReconnectVersucht = false
                 probeNeuZeit.restart()
                 stimmeMeldungArt = Kirigami.MessageType.Positive
                 stimmeMeldung = t("Stimme %1 eingerichtet. Du kannst sie gleich oben mit „Probe hören“ testen.", eintrag.name)
@@ -376,6 +384,7 @@ KCM.SimpleKCM {
                 stimmeStatusLesen(aus)
                 if (cfg_speechVoice === eintrag.id)
                     cfg_speechVoice = ""
+                probeReconnectVersucht = false
                 probeNeuZeit.restart()
                 stimmeMeldungArt = Kirigami.MessageType.Positive
                 stimmeMeldung = t("Stimme %1 entfernt.", eintrag.name)
@@ -394,7 +403,13 @@ KCM.SimpleKCM {
     // Namen der Stimmen in der Sprache der Seite (für die Auswahl „Stimme“)
     property var stimmenNamen: []
     property bool probeStimmeOffen: true
-    property string probeAusstehend: ""
+    property bool probeSprechenAusstehend: false
+    property bool probeReconnectVersucht: false
+    Timer {
+        id: probeRetryZeit
+        interval: 600
+        onTriggered: seite.probeNeu()
+    }
     function probeStimme() {
         if (!probe || !probe.bereit || !probeStimmeOffen)
             return
@@ -405,12 +420,21 @@ KCM.SimpleKCM {
         stimmenNamen = eigene
         alleSystemStimmen = eigene.concat(andere)
     }
+    function probeText() {
+        const stimmName = (probe && probe.voice && probe.voice.name) ? probe.voice.name : ""
+        return V.sprechbar((cfg_speakGreeting ? V.vorstellung(stimmName, uiSprache) + " " : "")
+                           + t("So klingt die Ansage. Heute höchstens 9, tiefstens 3 Grad."), uiSprache)
+    }
     function probeBereit() {
+        if (cfg_speechDisabled)
+            return
         probeStimme()
-        if (probe && probe.bereit && probeAusstehend) {
-            const text = probeAusstehend
-            probeAusstehend = ""
-            probe.say(text)
+        if (!probe || !probe.bereit)
+            return
+        probeReconnectVersucht = false
+        if (probeSprechenAusstehend) {
+            probeSprechenAusstehend = false
+            probe.say(probeText())
         }
     }
     function probeStimmeNeu() {
@@ -419,9 +443,19 @@ KCM.SimpleKCM {
     }
     onCfg_speechVoiceChanged: probeStimmeNeu()
     onCfg_speechDisabledChanged: {
-        if (cfg_speechDisabled && probe && probeSpricht) {
-            probeAusstehend = ""
-            probe.stop()
+        if (cfg_speechDisabled) {
+            probeSprechenAusstehend = false
+            probeRetryZeit.stop()
+            probeNeuZeit.stop()
+            if (probe) {
+                if (probeSpricht)
+                    probe.stop()
+                probe.destroy()
+                probe = null
+            }
+        } else if (!probe) {
+            probeReconnectVersucht = false
+            probeAnlegen()
         }
     }
     onUiSpracheChanged: {
@@ -429,32 +463,32 @@ KCM.SimpleKCM {
         autoSicherungenLesen()
     }
     function probeNeu() {
+        probeRetryZeit.stop()
         if (probe)
             probe.destroy()
         probe = null
         probeStimmeOffen = true
-        probeAnlegen()
+        if (!cfg_speechDisabled)
+            probeAnlegen()
     }
     function probeSprechen() {
         if (!probe)
             return
         if (probeSpricht) {
-            probeAusstehend = ""
+            probeSprechenAusstehend = false
             return probe.stop()
         }
         probeStimme()
-        const stimmName = (probe.voice && probe.voice.name) ? probe.voice.name : ""
-        const text = V.sprechbar((cfg_speakGreeting ? V.vorstellung(stimmName, uiSprache) + " " : "")
-                                 + t("So klingt die Ansage. Heute höchstens 9, tiefstens 3 Grad."), uiSprache)
         if (probe.gestoert) {
-            probeAusstehend = text
+            probeSprechenAusstehend = true
+            probeReconnectVersucht = true
             return probeNeu()
         }
         if (!probe.bereit) {
-            probeAusstehend = text
+            probeSprechenAusstehend = true
             return
         }
-        probe.say(text)
+        probe.say(probeText())
     }
     function probeAnlegen() {
         try {
@@ -466,14 +500,35 @@ KCM.SimpleKCM {
         } catch (e) {
             return
         }
-        probe.rate = Qt.binding(() => Math.max(-1, Math.min(1, seite.cfg_speechRate / 100)))
-        probe.volume = Qt.binding(() => Math.max(0.1, Math.min(1, seite.cfg_speechVolume / 100)))
+        const p = probe
+        p.rate = Qt.binding(() => Math.max(-1, Math.min(1, seite.cfg_speechRate / 100)))
+        p.volume = Qt.binding(() => Math.max(0.1, Math.min(1, seite.cfg_speechVolume / 100)))
         // Erst nach der Zustandsmeldung reagieren (sonst Bindungsschleife für „bereit“, siehe main.qml)
-        probe.bereitChanged.connect(() => Qt.callLater(probeBereit))
-        probeBereit()
+        p.bereitChanged.connect(() => { if (probe === p) Qt.callLater(probeBereit) })
+        p.gestoertChanged.connect(() => {
+            if (probe === p && p.gestoert) {
+                if (!probeReconnectVersucht) {
+                    probeReconnectVersucht = true
+                    probeRetryZeit.restart()
+                } else {
+                    probeSprechenAusstehend = false
+                }
+            }
+        })
+        if (p.gestoert) {
+            if (!probeReconnectVersucht) {
+                probeReconnectVersucht = true
+                probeRetryZeit.restart()
+            } else {
+                probeSprechenAusstehend = false
+            }
+        } else {
+            probeBereit()
+        }
     }
 
     // Dateien schreiben und lesen über die Shell (QML selbst darf keine Dateien schreiben)
+    readonly property string shellInstanz: Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e6)
     property var befehlFertig: ({})
     property int befehlsNr: 0
     P5.DataSource {
@@ -491,33 +546,44 @@ KCM.SimpleKCM {
     }
     function ausfuehren(befehl, fertig) {
         befehlsNr++
-        const eindeutig = ": tuxcfg-" + befehlsNr + "; " + befehl
+        const eindeutig = ": tuxcfg-" + shellInstanz + "-" + befehlsNr + "; " + befehl
         befehlFertig[eindeutig] = fertig
         shell.connectSource(eindeutig)
     }
 
+    readonly property string sichernSkript: pfadAusUrl(Qt.resolvedUrl("../code/sichern.py"))
     function inDateiSichern(url) {
         const inhalt = S.datei(n => seite["cfg_" + n], mitSchluesseln.checked, Date.now())
-        const ziel = shellPfad(url)
-        // Atomar über temporäre Datei schreiben; mit API-Schlüsseln explizit 0600 erzwingen,
-        // damit auch eine vorher existierende weltlesbare Datei geschützt wird
-        const befehl = mitSchluesseln.checked
-            ? "umask 077; z=" + ziel + "; t=\"${z}.tmp.$$\"; printf '%s' " + shellText(inhalt)
-              + " > \"$t\" && chmod 600 -- \"$t\" && mv -f -- \"$t\" \"$z\" || { rm -f -- \"$t\"; exit 1; }"
-            : "z=" + ziel + "; t=\"${z}.tmp.$$\"; printf '%s' " + shellText(inhalt)
-              + " > \"$t\" && mv -f -- \"$t\" \"$z\" || { rm -f -- \"$t\"; exit 1; }"
+        const exportId = shellInstanz + "-" + (++befehlsNr)
+        const geheim = mitSchluesseln.checked ? "1" : "0"
+        const exportDb = Speicher.LocalStorage.openDatabaseSync("TuxWetter", "", "Letzte Wetterdaten", 100000)
+        try {
+            exportDb.transaction(function (tx) {
+                tx.executeSql("CREATE TABLE IF NOT EXISTS export_tmp (id TEXT PRIMARY KEY, inhalt TEXT)")
+                tx.executeSql("INSERT OR REPLACE INTO export_tmp VALUES (?, ?)", [exportId, inhalt])
+            })
+        } catch (e) {
+            return sicherungMelden(t("Sichern nicht möglich: %1", T.ohneHtml(String(e))), true)
+        }
+        // Übergibt nur ID und Zielpfad an sichern.py (keine API-Schlüssel in /proc/<pid>/cmdline, kein E2BIG)
+        const befehl = "python3 " + shellText(sichernSkript) + " " + shellText(exportId) + " " + shellPfad(url) + " " + geheim
         ausfuehren(befehl, (code, aus, fehler) => {
+            try {
+                exportDb.transaction(function (tx) {
+                    tx.executeSql("DELETE FROM export_tmp WHERE id = ?", [exportId])
+                })
+            } catch (e) {}
             if (code === 0)
-                sicherungMelden(t("Einstellungen gesichert in %1", pfadAusUrl(url)), false)
+                sicherungMelden(t("Einstellungen gesichert in %1", T.ohneHtml(pfadAusUrl(url))), false)
             else
-                sicherungMelden(t("Sichern nicht möglich: %1", fehler.trim() || code), true)
+                sicherungMelden(t("Sichern nicht möglich: %1", T.ohneHtml(fehler.trim() || code)), true)
         })
     }
 
     function ausDateiLaden(url) {
         ausfuehren("head -c 1000000 -- " + shellPfad(url), (code, aus, fehler) => {
             if (code !== 0)
-                return sicherungMelden(t("Datei nicht lesbar: %1", fehler.trim() || code), true)
+                return sicherungMelden(t("Datei nicht lesbar: %1", T.ohneHtml(fehler.trim() || code)), true)
             const s = S.pruefen(aus)
             if (!s)
                 return sicherungMelden(t("Diese Datei enthält keine Einstellungen von Tux-Wetter."), true)
@@ -626,16 +692,42 @@ KCM.SimpleKCM {
         }
     }
 
+    property var aktiveSuchXhrs: []
+    function suchAbbrechen() {
+        suchNr++
+        const offen = aktiveSuchXhrs.slice()
+        aktiveSuchXhrs = []
+        for (const e of offen) {
+            try { e.fertig() } catch (x) {}
+            try { if (e.xhr.readyState !== XMLHttpRequest.DONE) e.xhr.abort() } catch (x) {}
+        }
+    }
+
     // Eine Anfrage an die Ortssuche; antwort(status, treffer) mit status 200 oder Fehlercode/0
     function ortsAnfrage(name, sprache, antwort) {
         const xhr = new XMLHttpRequest()
         let aktiv = true
+        const fertig = function () {
+            if (!aktiv)
+                return
+            aktiv = false
+            const idx = aktiveSuchXhrs.indexOf(eintrag)
+            if (idx >= 0)
+                aktiveSuchXhrs.splice(idx, 1)
+            if (timer) {
+                timer.ablauf = null
+                timer.stop()
+                timer.destroy()
+            }
+        }
+        const eintrag = { xhr: xhr, fertig: fertig }
+        aktiveSuchXhrs.push(eintrag)
         const timer = suchFristVorlage.createObject(seite, {
             interval: 15000,
             ablauf: function () {
                 if (!aktiv)
                     return
-                aktiv = false
+                fertig()
                 if (xhr.readyState !== XMLHttpRequest.DONE)
                     xhr.abort()
             }
@@ -645,14 +737,7 @@ KCM.SimpleKCM {
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
-            if (aktiv) {
-                aktiv = false
-                if (timer) {
-                    timer.ablauf = null
-                    timer.stop()
-                    timer.destroy()
-                }
-            }
+            fertig()
             if (xhr.status !== 200)
                 return antwort(xhr.status || 0, [])
             try {
@@ -675,7 +760,8 @@ KCM.SimpleKCM {
         const name = begriff.name
         if (!name)
             return
-        const nr = ++suchNr
+        suchAbbrechen()
+        const nr = suchNr
         const anfragen = [[name, uiSprache]]
         if (mitUmlauten(name) !== name)
             anfragen.push([mitUmlauten(name), uiSprache])
@@ -713,9 +799,11 @@ KCM.SimpleKCM {
         }))
         let r = reihe
         // Mit Länderkürzel nur Orte in diesem Land, sofern es dort welche gibt
-        const imLand = r.filter(o => String(o.t.country_code || "").toUpperCase() === land)
-        if (imLand.length)
-            r = imLand
+        if (land) {
+            const imLand = r.filter(o => String(o.t.country_code || "").toUpperCase() === land)
+            if (imLand.length)
+                r = imLand
+        }
         r = r.slice().sort((a, b) => (b.genau - a.genau)
                                      || (a.genau && b.genau ? (b.t.population || 0) - (a.t.population || 0) : 0)
                                      || a.nr - b.nr)
@@ -1393,7 +1481,7 @@ KCM.SimpleKCM {
                 type: seite.stimmeMeldungArt
                 text: seite.stimmeMeldung
                 showCloseButton: true
-                onVisibleChanged: if (!visible) seite.stimmeMeldung = ""
+                onVisibleChanged: if (!visible) { seite.stimmeMeldung = ""; visible = Qt.binding(() => seite.stimmeMeldung !== "") }
             }
             QQC2.Label {
                 visible: seite.stimmeStatus.fehler !== ""
@@ -1629,7 +1717,7 @@ KCM.SimpleKCM {
             text: seite.updateMeldung
             showCloseButton: true
             actions: seite.updateDownloadUrl !== "" ? [updateDownloadAktion] : []
-            onVisibleChanged: if (!visible) { seite.updateMeldung = ""; seite.updateDownloadUrl = "" }
+            onVisibleChanged: if (!visible) { seite.updateMeldung = ""; seite.updateDownloadUrl = ""; visible = Qt.binding(() => seite.updateMeldung !== "") }
         }
         QQC2.CheckBox {
             Kirigami.FormData.label: seite.t("Beim Start fragen:")
@@ -1706,7 +1794,7 @@ KCM.SimpleKCM {
             type: seite.sicherungArt
             text: seite.sicherungMeldung
             showCloseButton: true
-            onVisibleChanged: if (!visible) seite.sicherungMeldung = ""
+            onVisibleChanged: if (!visible) { seite.sicherungMeldung = ""; visible = Qt.binding(() => seite.sicherungMeldung !== "") }
         }
         Dialoge.FileDialog {
             id: dateiSichern

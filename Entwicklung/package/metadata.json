@@ -19,7 +19,7 @@
         "License": "GPL-3.0-or-later",
         "Name": "Tux-Wetter",
         "Name[de]": "Tux-Wetter",
-        "Version": "V1.8 (KDE-Version)"
+        "Version": "V1.9 (KDE-Version)"
     },
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0"

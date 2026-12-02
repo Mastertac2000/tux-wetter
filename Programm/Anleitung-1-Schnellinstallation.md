@@ -1,4 +1,4 @@
-# Tux-Wetter V1.8 (KDE-Version) – Schnellinstallation
+# Tux-Wetter V1.9 (KDE-Version) – Schnellinstallation
 
 Wetter-Widget für den KDE-Plasma-Desktop. Voraussetzung: **KDE Plasma 6**.
 

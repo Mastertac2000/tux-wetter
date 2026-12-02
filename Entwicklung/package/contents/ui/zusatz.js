@@ -52,11 +52,18 @@ function ausRegen(d) {
     const m = d.minutely_15 || {}
     const nied = Array.isArray(m.precipitation) ? m.precipitation : []
     const regen = []
+    let vorherMs = null
     for (let i = 0; i < (m.time || []).length; i++)
-        if (nied[i] !== null && nied[i] !== undefined)
+        if (nied[i] !== null && nied[i] !== undefined) {
+            let ms = zeitpunkt(m.time[i], d.utc_offset_seconds)
+            // Doppelte Stunde bei Winterzeitumstellung eindeutig in die zweite Stunde legen
+            if (vorherMs !== null && ms <= vorherMs)
+                ms = vorherMs + 15 * 60000
+            vorherMs = ms
             // versatz nur bei fremder Zeitzone; sonst zeigt uhr() die Systemzeit
-            regen.push({ zeit: zeitpunkt(m.time[i], d.utc_offset_seconds), mm: nied[i],
+            regen.push({ zeit: ms, mm: nied[i],
                          versatz: wieSystemzeit(d.utc_offset_seconds) ? undefined : d.utc_offset_seconds || 0 })
+        }
     const t = d.daily || {}
     const uv = t.uv_index_max ? t.uv_index_max[0] : null
     // Polarnacht/Mitternachtssonne: gleicher Zeitpunkt für Auf- und Untergang → keiner (siehe anbieter.js)
@@ -65,7 +72,7 @@ function ausRegen(d) {
     const sonne = auf && unter && auf !== unter ? { auf: auf.substring(11, 16), unter: unter.substring(11, 16) } : { auf: "", unter: "" }
     return { regen: regen, uv: uv === undefined ? null : uv, versatz: d.utc_offset_seconds || 0,
              hoehe: d.elevation === undefined || d.elevation === null || isNaN(d.elevation) ? null : d.elevation,
-             datum: t.time ? t.time[0] : "", sonnenAuf: sonne.auf, sonnenUnter: sonne.unter }
+             datum: (t.time && t.time[0]) || "", sonnenAuf: sonne.auf, sonnenUnter: sonne.unter }
 }
 
 // → { eaqi (null = unbekannt), pollen: [{ name, wert, stufe }] oder null ausserhalb Europas }
@@ -99,16 +106,22 @@ function pollenLang(pollen, sp) {
 
 // Europäischer Luftqualitätsindex: 0–20 gut … über 100 extrem schlecht
 function luftStufe(eaqi) {
+    if (eaqi === null || eaqi === undefined || !isFinite(eaqi))
+        return 0
     return eaqi < 20 ? 0 : eaqi < 40 ? 1 : eaqi < 60 ? 2 : eaqi < 80 ? 3 : eaqi < 100 ? 4 : 5
 }
 const LUFT = ["gut", "recht gut", "mässig", "schlecht", "sehr schlecht", "extrem schlecht"]
 
 function luftText(eaqi, sp) {
+    if (eaqi === null || eaqi === undefined || !isFinite(eaqi))
+        return ""
     return T.t(sp, LUFT[luftStufe(eaqi)])
 }
 
 // UV-Index nach WHO: 0–2 niedrig, 3–5 mässig, 6–7 hoch, 8–10 sehr hoch, ab 11 extrem
 function uvText(uv, sp) {
+    if (uv === null || uv === undefined || !isFinite(uv))
+        return ""
     const u = Math.round(uv)
     return T.t(sp, u < 3 ? "niedrig" : u < 6 ? "mässig" : u < 8 ? "hoch" : u < 11 ? "sehr hoch" : "extrem")
 }
@@ -139,7 +152,10 @@ function regenText(regen, jetztMs, sp) {
         return ""
     if (v[0].mm >= NASS) {
         const trocken = v.findIndex(r => r.mm < NASS)
-        return trocken < 0 ? T.t(sp, "Regen noch über 2 Std.") : T.t(sp, "Regen bis %1", uhr(v[0], v[trocken].zeit))
+        if (trocken >= 0)
+            return T.t(sp, "Regen bis %1", uhr(v[0], v[trocken].zeit))
+        return v.length >= 8 ? T.t(sp, "Regen noch über 2 Std.")
+                             : T.t(sp, "Regen bis %1", uhr(v[0], v[v.length - 1].zeit + 15 * 60000))
     }
     const nass = v.findIndex(r => r.mm >= NASS)
     return nass < 0 ? T.t(sp, "Kein Regen bis %1", uhr(v[0], v[v.length - 1].zeit + 15 * 60000))
@@ -154,7 +170,10 @@ function regenKurz(regen, jetztMs, sp) {
         return ""
     if (v[0].mm >= NASS) {
         const trocken = v.findIndex(r => r.mm < NASS)
-        return trocken < 0 ? T.t(sp, "noch über 2 Std.") : T.t(sp, "bis %1", uhr(v[0], v[trocken].zeit))
+        if (trocken >= 0)
+            return T.t(sp, "bis %1", uhr(v[0], v[trocken].zeit))
+        return v.length >= 8 ? T.t(sp, "noch über 2 Std.")
+                             : T.t(sp, "bis %1", uhr(v[0], v[v.length - 1].zeit + 15 * 60000))
     }
     const nass = v.findIndex(r => r.mm >= NASS)
     return nass < 0 ? T.t(sp, "keiner bis %1", uhr(v[0], v[v.length - 1].zeit + 15 * 60000))
@@ -171,9 +190,10 @@ function regenLang(regen, jetztMs, sp) {
 // ── Mond (MET Norway) ──
 // MET verlangt eine Kennung des Programms (siehe A.KENNUNG); versatz: Zeitzone des Orts in Sekunden
 function mondAdresse(breite, laenge, datum, versatz) {
-    const v = Math.abs(versatz), z = n => (n < 10 ? "0" : "") + n
+    const off = typeof versatz === "number" && isFinite(versatz) ? versatz : 0
+    const v = Math.abs(off), z = n => (n < 10 ? "0" : "") + n
     return "https://api.met.no/weatherapi/sunrise/3.0/moon?lat=" + (+breite).toFixed(4) + "&lon=" + (+laenge).toFixed(4)
-           + "&date=" + datum + "&offset=" + (versatz < 0 ? "-" : "%2B") + z(Math.floor(v / 3600)) + ":" + z(Math.floor(v % 3600 / 60))
+           + "&date=" + datum + "&offset=" + (off < 0 ? "-" : "%2B") + z(Math.floor(v / 3600)) + ":" + z(Math.floor(v % 3600 / 60))
 }
 
 // → { auf, unter ("HH:MM" oder "" an Tagen ohne), phase (Grad: 0 Neumond, 90 erstes Viertel, 180 Vollmond, 270 letztes Viertel) }

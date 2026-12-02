@@ -60,12 +60,12 @@ frage() {  # Ja = 0, Nein = 1
     fi
     [ -n "$TEST" ] && { echo "$1 → ja (Test)"; return 0; }
     local antwort
-    read -r -p "$1 [J/n] " antwort
+    read -r -p "$1 [J/n] " antwort || return 1
     [ -z "$antwort" ] || [[ "$antwort" =~ ^[JjYy] ]]
 }
 hinweis() {  # kurze Meldung, die von selbst verschwindet
     echo "$1"
-    [ -n "$GRAFISCH" ] && kdialog --title "$TITEL" --passivepopup "$1" 8 2>/dev/null &
+    [ -n "$GRAFISCH" ] && kdialog --title "$TITEL" --passivepopup "$1" 8 2>/dev/null 9>&- &
     return 0
 }
 
@@ -83,9 +83,33 @@ plasma_neu() {
         systemctl --user restart plasma-plasmashell
     elif pgrep -u "$(id -u)" -x plasmashell >/dev/null; then
         kquitapp6 plasmashell 2>/dev/null
-        for _ in $(seq 1 40); do pgrep -u "$(id -u)" -x plasmashell >/dev/null || break; sleep 0.5; done
-        (setsid kstart plasmashell >/dev/null 2>&1 &)
+        local gestoppt=""
+        for _ in $(seq 1 40); do
+            if ! pgrep -u "$(id -u)" -x plasmashell >/dev/null; then
+                gestoppt=1
+                break
+            fi
+            sleep 0.5
+        done
+        if [ -n "$gestoppt" ]; then
+            if command -v kstart >/dev/null; then
+                (setsid kstart plasmashell >/dev/null 2>&1 9>&- &)
+            else
+                (setsid plasmashell >/dev/null 2>&1 9>&- &)
+            fi
+        fi
     fi
+}
+
+sperren() {
+    command -v flock >/dev/null || return 0
+    local lock="${XDG_RUNTIME_DIR:-/tmp}/tux-wetter-stimmen-$(id -u).lock"
+    exec 9>"$lock" || fehler "Sperrdatei nicht anlegbar."
+    flock -n 9 || fehler "Ein anderer Vorgang für die Stimmen läuft bereits. Bitte kurz warten."
+}
+
+entsperren() {
+    exec 9>&- 2>/dev/null || true
 }
 
 # Den Block von Tux-Wetter sicher aus speechd.conf entfernen (erkennt alte und neue Markierungen).
@@ -110,8 +134,8 @@ block_entfernen_paar() {
 block_entfernen() {
     local datei="$SPD/speechd.conf"
     [ -f "$datei" ] || return 0
-    block_entfernen_paar "$datei" "$ANFANG" "$ENDE"
-    block_entfernen_paar "$datei" "$NEU_ANFANG" "$NEU_ENDE"
+    block_entfernen_paar "$datei" "$ANFANG" "$ENDE" || return 1
+    block_entfernen_paar "$datei" "$NEU_ANFANG" "$NEU_ENDE" || return 1
     if grep -qxF "$ANGELEGT" "$datei" || grep -qxF "$NEU_ANGELEGT" "$datei"; then
         local ohne_marker
         ohne_marker="$(mktemp)" || return 1
@@ -133,29 +157,67 @@ gibt_es() {
     return 1
 }
 
+# LIZENZEN.txt dynamisch für alle vorhandenen Stimmen schreiben (kompatibel mit stimmen.sh)
+lizenzen_schreiben() {
+    {
+        echo "Eingerichtet von Tux-Wetter am $(date +%Y-%m-%d)"
+        echo ""
+        echo "Piper (Sprachausgabe)   MIT-Lizenz          https://github.com/rhasspy/piper"
+        echo "  enthält espeak-ng     GPL-3.0-or-later    https://github.com/espeak-ng/espeak-ng"
+        echo "  und ONNX Runtime      MIT-Lizenz          https://github.com/microsoft/onnxruntime"
+        echo "Modelle                 https://huggingface.co/rhasspy/piper-voices"
+        local f base
+        for f in "$ZIEL"/stimmen/*.onnx; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f" .onnx)"
+            case "$base" in
+                de_DE-thorsten-high) echo "  $base: CC0 (gemeinfrei), https://github.com/thorstenMueller/Thorsten-Voice" ;;
+                de_DE-kerstin-low)   echo "  $base: CC0 (gemeinfrei)" ;;
+                en_GB-cori-medium)   echo "  $base: Public Domain" ;;
+                en_US-joe-medium)    echo "  $base: CC0 (gemeinfrei)" ;;
+                *)                   echo "  $base" ;;
+            esac
+        done
+        echo ""
+        echo "Entfernen: Tux-Wetter-Stimme-installieren.sh --entfernen"
+    } > "$ZIEL/LIZENZEN.txt"
+}
+
 # speech-dispatcher für alle in $ZIEL/stimmen vorhandenen Piper-Stimmen konfigurieren
 # (kompatibel mit stimmen.sh aus den Widget-Einstellungen; andere Stimmen bleiben erhalten)
 speechd_konfigurieren() {
     case "$ZIEL" in
-        *\'*|*\"*) fehler "Pfad enthält unzulässige Anführungszeichen: $ZIEL" ;;
+        *\'*|*\"*|*\\*|*\$*|*\`*|*$'\n'*) fehler "Pfad enthält unzulässige Zeichen: $ZIEL" ;;
     esac
     local vorhanden=() hat_de="" hat_en="" f base sp var
+    # Bekannte Stimmen in fester Reihenfolge zuerst (Thorsten als DefaultVoice), danach ggf. weitere de/en-Stimmen
+    local bekannt
+    for bekannt in de_DE-thorsten-high de_DE-kerstin-low en_GB-cori-medium en_US-joe-medium; do
+        if [ -f "$ZIEL/stimmen/$bekannt.onnx" ] && [ -f "$ZIEL/stimmen/$bekannt.onnx.json" ]; then
+            vorhanden+=("$bekannt")
+            case "$bekannt" in
+                de_*) hat_de=1 ;;
+                en_*) hat_en=1 ;;
+            esac
+        fi
+    done
     for f in "$ZIEL"/stimmen/*.onnx; do
         [ -f "$f" ] && [ -f "$f.json" ] || continue
         base="$(basename "$f" .onnx)"
-        vorhanden+=("$base")
         case "$base" in
-            de_*) hat_de=1 ;;
-            en_*) hat_en=1 ;;
+            de_DE-thorsten-high|de_DE-kerstin-low|en_GB-cori-medium|en_US-joe-medium) continue ;;
+            de_*) hat_de=1; vorhanden+=("$base") ;;
+            en_*) hat_en=1; vorhanden+=("$base") ;;
         esac
     done
     if [ "${#vorhanden[@]}" -eq 0 ]; then
-        block_entfernen
+        block_entfernen || fehler "speechd.conf liess sich nicht bereinigen."
         rm -f "$SPD/modules/$MODUL.conf"
         rmdir "$SPD/modules" "$SPD" 2>/dev/null || true
         rm -rf "$ZIEL"
         return 0
     fi
+    lizenzen_schreiben
     mkdir -p "$SPD/modules"
     {
         cat <<EOF
@@ -191,12 +253,13 @@ EOF
 
     local konf="$SPD/speechd.conf" syskonf="" block tmp_k
     [ -f /etc/speech-dispatcher/speechd.conf ] && syskonf="/etc/speech-dispatcher/speechd.conf"
-    block_entfernen
+    block_entfernen || fehler "speechd.conf liess sich nicht bereinigen."
     if [ ! -f "$konf" ]; then
         if [ -n "$syskonf" ]; then
-            { echo "$ANGELEGT"; cat "$syskonf"; } > "$konf"
+            # LogLevel 1 verhindert, dass speech-dispatcher.log auf /run/user im Langzeitbetrieb vollläuft
+            { echo "$ANGELEGT"; sed -E 's/^[[:space:]]*LogLevel[[:space:]]+[0-9]+/LogLevel 1/' "$syskonf"; } > "$konf"
         else
-            echo "$ANGELEGT" > "$konf"
+            { echo "$ANGELEGT"; echo "LogLevel 1"; } > "$konf"
         fi
     fi
     block="$(mktemp)" || fehler "Temporäre Datei nicht anlegbar."
@@ -215,10 +278,10 @@ EOF
             done
         fi
         echo "AddModule \"$MODUL\" \"sd_generic\" \"$MODUL.conf\""
-        if [ -n "$hat_de" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+"?de"?' "$konf"; then
+        if [ -n "$hat_de" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+("de"|de)([[:space:]]|$)' "$konf"; then
             echo "LanguageDefaultModule \"de\" \"$MODUL\""
         fi
-        if [ -n "$hat_en" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+"?en"?' "$konf"; then
+        if [ -n "$hat_en" ] && ! grep -qE '^[[:space:]]*LanguageDefaultModule[[:space:]]+("en"|en)([[:space:]]|$)' "$konf"; then
             echo "LanguageDefaultModule \"en\" \"$MODUL\""
         fi
         echo "$NEU_ENDE"
@@ -233,6 +296,7 @@ EOF
             fehler "speechd.conf liess sich nicht aktualisieren."
         fi
     else
+        [ -s "$konf" ] && [ "$(tail -c 1 "$konf" | wc -l)" -eq 0 ] && printf '\n' >> "$konf"
         cat "$block" >> "$konf"
     fi
     rm -f "$block"
@@ -241,8 +305,10 @@ EOF
 # ════ Entfernen ════
 if [ "${1:-}" = "--entfernen" ]; then
     frage "Die Stimme Thorsten für $NAME entfernen? Andere installierte Stimmen bleiben erhalten." || exit 0
+    sperren
     rm -f "$ZIEL/stimmen/$STIMME.onnx" "$ZIEL/stimmen/$STIMME.onnx.json" "$ZIEL/stimmen/$STIMME.MODEL_CARD"
     speechd_konfigurieren
+    entsperren
     spd_neu
     if frage "Entfernt. Plasma jetzt neu laden, damit $NAME die Änderung übernimmt? (Der Desktop verschwindet kurz.)"; then
         plasma_neu
@@ -298,7 +364,8 @@ frage "Die natürliche Stimme „Thorsten“ für das Vorlesen in $NAME einricht
 Dafür werden etwa 140 MB heruntergeladen: die Sprachausgabe Piper (GitHub, MIT-Lizenz) und die Stimme Thorsten (Hugging Face, CC0). Alles bleibt in deinem Benutzerordner; Root-Rechte sind nicht nötig.$QT_FEHLT" || exit 0
 
 # ════ Herunterladen und prüfen ════
-TMP="$(mktemp -d)"
+sperren
+TMP="$(mktemp -d)" || fehler "Temporärer Ordner liess sich nicht anlegen."
 trap 'rm -rf "$TMP"' EXIT
 hinweis "Lade Piper und die Stimme Thorsten herunter (etwa 140 MB) …"
 laden_pruefen() {  # Datei-Name, Adresse
@@ -319,19 +386,8 @@ NEU="$TMP/neu"
 mkdir -p "$NEU/stimmen" || fehler "Der Arbeitsordner lässt sich nicht anlegen."
 tar -xzf "$TMP/$PAKET" -C "$NEU" || fehler "Piper liess sich nicht entpacken."
 [ -x "$NEU/piper/piper" ] || fehler "Nach dem Entpacken fehlt das Programm piper."
-mv "$TMP/$STIMME.onnx" "$TMP/$STIMME.onnx.json" "$NEU/stimmen/"
-[ -f "$TMP/MODEL_CARD" ] && mv "$TMP/MODEL_CARD" "$NEU/stimmen/$STIMME.MODEL_CARD"
-cat > "$NEU/LIZENZEN.txt" <<EOF
-Eingerichtet von Tux-Wetter-Stimme-installieren.sh am $(date +%Y-%m-%d)
-
-Piper (Sprachausgabe)   MIT-Lizenz          https://github.com/rhasspy/piper
-  enthält espeak-ng     GPL-3.0-or-later    https://github.com/espeak-ng/espeak-ng
-  und ONNX Runtime      MIT-Lizenz          https://github.com/microsoft/onnxruntime
-Stimme Thorsten         CC0 (gemeinfrei)    https://github.com/thorstenMueller/Thorsten-Voice
-  Modell                                    https://huggingface.co/rhasspy/piper-voices
-
-Entfernen: Tux-Wetter-Stimme-installieren.sh --entfernen
-EOF
+mv "$TMP/$STIMME.onnx" "$TMP/$STIMME.onnx.json" "$NEU/stimmen/" || fehler "Stimme liess sich nicht vorbereiten."
+[ -f "$TMP/MODEL_CARD" ] && mv "$TMP/MODEL_CARD" "$NEU/stimmen/$STIMME.MODEL_CARD" || true
 
 # Startskript für speech-dispatcher: liest den Text von stdin und spielt ihn ab
 cat > "$NEU/sprechen.sh" <<'EOF'
@@ -340,7 +396,10 @@ cat > "$NEU/sprechen.sh" <<'EOF'
 Z="$(cd "$(dirname "$0")" && pwd)"
 name="$(basename -- "${1:-}")"
 stimme="$Z/stimmen/$name.onnx"
-[ -n "$name" ] && [ -f "$stimme" ] || stimme="$Z/stimmen/de_DE-thorsten-high.onnx"
+if [ -z "$name" ] || [ ! -f "$stimme" ]; then
+    stimme="$(ls -1 "$Z"/stimmen/*.onnx 2>/dev/null | head -1)"
+fi
+[ -f "$stimme" ] || exit 1
 # Tempo +1 = anderthalbmal so schnell, -1 = halb so schnell
 laenge=$(LC_ALL=C awk -v r="${2:-0}" 'BEGIN { r += 0; printf "%.3f", (r >= 0 ? 1 / (1 + 0.5 * r) : 1 - r) }')
 lautstaerke=$(LC_ALL=C awk -v v="${3:-0}" 'BEGIN { v += 0; x = (v + 1) / 2; if (x < 0.05) x = 0.05; if (x > 1) x = 1; printf "%.2f", x }')
@@ -355,16 +414,28 @@ fi
 "$Z/piper/piper" --model "$stimme" --length_scale "$laenge" --sentence_silence 0.25 --output-raw 2>/dev/null | spielen
 EOF
 chmod +x "$NEU/sprechen.sh"
-# Bestehende andere Stimmen in $ZIEL/stimmen behalten; nur Piper und Thorsten aktualisieren
+# Bestehende andere Stimmen in $ZIEL/stimmen behalten; nur Piper und Thorsten sicher aktualisieren
 mkdir -p "$ZIEL/stimmen" || fehler "Der Ordner $ZIEL lässt sich nicht anlegen."
-rm -rf "$ZIEL/piper"
-mv "$NEU/piper" "$ZIEL/piper" || fehler "Piper liess sich nicht einrichten."
+PIPER_TMP="$ZIEL/piper.neu.$$"
+PIPER_ALT="$ZIEL/piper.alt.$$"
+rm -rf "$PIPER_TMP" "$PIPER_ALT"
+cp -a "$NEU/piper" "$PIPER_TMP" || { rm -rf "$PIPER_TMP"; fehler "Piper liess sich nicht einrichten."; }
+if [ -d "$ZIEL/piper" ]; then
+    mv "$ZIEL/piper" "$PIPER_ALT" || { rm -rf "$PIPER_TMP"; fehler "Piper liess sich nicht einrichten."; }
+fi
+if mv "$PIPER_TMP" "$ZIEL/piper"; then
+    rm -rf "$PIPER_ALT"
+else
+    [ -d "$PIPER_ALT" ] && mv "$PIPER_ALT" "$ZIEL/piper"
+    rm -rf "$PIPER_TMP"
+    fehler "Piper liess sich nicht einrichten."
+fi
 mv -f "$NEU/stimmen/$STIMME.onnx" "$NEU/stimmen/$STIMME.onnx.json" "$ZIEL/stimmen/" || fehler "Stimme liess sich nicht speichern."
-[ -f "$NEU/stimmen/$STIMME.MODEL_CARD" ] && mv -f "$NEU/stimmen/$STIMME.MODEL_CARD" "$ZIEL/stimmen/"
-mv -f "$NEU/sprechen.sh" "$ZIEL/sprechen.sh"
-mv -f "$NEU/LIZENZEN.txt" "$ZIEL/LIZENZEN.txt"
+[ -f "$NEU/stimmen/$STIMME.MODEL_CARD" ] && mv -f "$NEU/stimmen/$STIMME.MODEL_CARD" "$ZIEL/stimmen/" || true
+mv -f "$NEU/sprechen.sh" "$ZIEL/sprechen.sh" || fehler "Startskript liess sich nicht speichern."
 
 speechd_konfigurieren
+entsperren
 spd_neu
 
 # ════ Probe ════
@@ -372,7 +443,7 @@ PROBE="Hallo, ich bin Thorsten. Ab jetzt lese ich dir in Tux-Wetter das Wetter v
 if [ -n "$TEST" ]; then
     echo "Probe übersprungen (Test)"
 else
-    timeout 60 spd-say -w -o "$MODUL" -l de "$PROBE" 2>/dev/null || true
+    timeout 60 spd-say -w -o "$MODUL" -l de "$PROBE" 2>/dev/null 9>&- || true
 fi
 
 if frage "Thorsten ist eingerichtet – hast du ihn eben gehört?
