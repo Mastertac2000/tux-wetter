@@ -6,7 +6,7 @@ Wetter im Glas-Look für KDE Plasma 6: aktuelle Lage, Stundenwerte, 5-Tage-Vorsc
 
 ## Programmvorschau
 
-![Programmvorschau](Programm/Tux-Wetter_v1.8_Screenshot.png)
+![Programmvorschau](Programm/Tux-Wetter_v1.9_Screenshot.png)
 
 ## Funktionen
 

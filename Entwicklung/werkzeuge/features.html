@@ -483,17 +483,15 @@ code, .mono {
       </ul>
     </article>
 
-    <article class="gruppe">
-      <h2>Zuverlässig im Hintergrund</h2>
-      <p class="wozu">Läuft, ohne dass man sich kümmern muss.</p>
-      <ul>
-        <li><strong>Sofort Werte</strong> nach dem Anmelden aus dem Zwischenspeicher (höchstens einen Tag alt)</li>
-        <li><strong>Ohne Netz:</strong> neuer Versuch nach 3, 6, 12, 24 und 48 Sekunden, danach jede Minute</li>
-        <li><strong>Nie der falsche Ort:</strong> alte Werte verschwinden nach einem Wechsel</li>
-        <li><strong>Hinweis „Stand …“</strong> bei veralteten Daten, vom Vortag mit Datum</li>
-        <li><strong>Richtige Uhrzeiten</strong> auch über die Zeitumstellung</li>
-        <li><strong>Verständliche Meldungen,</strong> z. B. bei falschem Schlüssel</li>
-        <li><strong>Sparsam:</strong> Animationen mit 25 Bildern pro Sekunde, pausieren im zugeklappten Popup</li>
+    <article class="gruppe breit">
+      <h2>Zuverlässig &amp; geprüft (V1.9)</h2>
+      <p class="wozu">Gründlich geprüft, gehärtet und ruhig im Hintergrund.</p>
+      <ul class="zwei-spalten">
+        <li><strong>Sehr gründliche Programmprüfung &amp; intensives Bugfixing:</strong> alle QML-, JS- und Shell-Module tiefgehend geprüft und durch einen eigenen Testparcours abgesichert</li>
+        <li><strong>Sofort Werte</strong> nach dem Anmelden aus dem Zwischenspeicher sowie automatisches Nachladen nach Standby (Suspend/Resume)</li>
+        <li><strong>Ohne Netz:</strong> rasche Versuche (3 bis 60 s), danach ruhiges Intervall statt Request-Sturm; gebündelte Warnabfragen (MeteoAlarm)</li>
+        <li><strong>Gehärtete Sicherungen:</strong> keine Klartext-API-Schlüssel in der SQLite-Auto-Sicherung; atomarer Datei-Export (0600) ohne Geheimnisse in Prozess-Argumenten</li>
+        <li><strong>Sparsam &amp; sauber:</strong> Animationen mit 25 fps (pausieren im Popup), automatisches <code>LogLevel 1</code> bei neu angelegter <code>speechd.conf</code></li>
         <li><strong>Neue Versionen:</strong> keine automatische Hintergrund-Suche – Abfrage beim Start direkt im Widget oder manuell in den Einstellungen</li>
       </ul>
     </article>
